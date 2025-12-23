@@ -10,8 +10,8 @@ Traditional CV and CNN operators expose C/C++ APIs.
 Custom CUDA operators are exposed via Python APIs using pybind11.
 Operators required by mainstream LLM inference frameworks (e.g., vLLM, SGLang) provide dynamic registration APIs for integration with PyTorch.
 # Framework
+<img width="1582" height="987" alt="image" src="https://github.com/user-attachments/assets/76d48ff2-a49f-453a-a506-a351f8ec453f" />
 
-<img width="1608" height="987" alt="image" src="https://github.com/user-attachments/assets/102153a3-eb4f-4be2-9be3-fe26fef79517" />
 
 ## Profiling
 
