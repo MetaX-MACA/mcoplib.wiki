@@ -1,101 +1,6 @@
-## 41. mul_and_silu
+## 41. gelu_and_mul
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
-### 接口原型
-```C++
-def mul_and_silu(
-    out: torch.Tensor,
-    input: torch.Tensor
-) -> None:
-    pass
-```
-### 功能描述
-mul_and_silu 算子实现了一种融合的激活与门控机制。该算子是 vLLM 中用于高效执行前馈神经网络（FFN）或多层感知机（MLP）中间层计算的 CUDA 内核。
-此实现通过将输入张量在最后一个维度上一分为二，对后半部分应用 SiLU 激活函数，然后与前半部分进行逐元素乘法。这种操作通常用于门控线性单元（Gated Linear Units）的变体计算中，通过融合操作减少内存访问次数（Kernel Fusion），从而显著提升计算吞吐量。
-- 计算公式：
-    输入张量 input 被视为两个逻辑部分 $x$ 和 $y$ ，沿最后一个维度分割：
-
-$$
-    \text{input} = [x, y]
-$$
-
-    其中：
-- $x \in \mathbb{R}^{\dots \times D}$ 是输入的前半部分
-- $y \in \mathbb{R}^{\dots \times D}$ 是输入的后半部分
-- $D$ 是输出维度 (`d`)，输入维度为 $2D$
-    输出计算如下：
-
-$$
-    \text{out} = x \odot \text{SiLU}(y)
-$$
-
-    SiLU（Sigmoid Linear Unit）激活函数定义为：
-
-$$
-    \text{SiLU}(z) = \frac{z}{1 + e^{-z}}
-$$
-
-**主要功能包括：**
-- 高效的逐元素融合计算，避免了多次显存读写。
-- 原生支持 `mul_and_silu` 逻辑，即对输入的后半部分进行激活，与前半部分相乘（注意这与 `silu_and_mul` 的激活顺序相反）。
-- 自动处理向量化加载（Vectorized Loads），优化内存带宽利用率。
-- 支持多种浮点数据类型（FP16, BF16, FP32）。
-### 参数说明
-- **out** (torch.Tensor, 出参): 输出张量，形状为 `[..., d]`，存储计算结果
-- **input** (torch.Tensor, 入参): 输入张量，形状为 `[..., 2 * d]`，包含拼接在一起的门控分量和值分量
-### 返回值
-无返回值，计算结果直接写入输出张量 out 中
-### 约束与调用
-- 所有输入张量必须位于 CUDA 设备上
-- `input` 张量的最后一个维度必须是偶数
-- `out` 张量的最后一个维度必须是 `input` 张量最后一个维度的一半
-- `input` 和 `out` 的其他维度（Batch size, Token num 等）必须完全一致
-- 内存布局要求：输入张量建议是连续存储的，以获得最佳性能
-### 调用示例
-```Python
-import torch
-import mcoplib._C
-# 配置参数
-SEED = 0
-DEVICE = "cuda"
-DTYPE = torch.float16
-# 维度设置
-NUM_TOKENS = 128
-HIDDEN_SIZE = 4096  # d
-INPUT_SIZE = HIDDEN_SIZE * 2  # 2 * d
-# 初始化环境
-torch.manual_seed(SEED)
-torch.set_default_device(DEVICE)
-# ================= 数据准备 =================
-# 1. 创建 Tensor
-# input 包含 [gate, value] 或 [x, y]，维度为 [..., 2*d]
-input_tensor = torch.randn(NUM_TOKENS, INPUT_SIZE, dtype=DTYPE)
-# out 维度为 [..., d]
-output_tensor = torch.empty(NUM_TOKENS, HIDDEN_SIZE, dtype=DTYPE)
-# ================= 算子执行 =================
-print(f"Running mul_and_silu...")
-print(f"Input: {input_tensor.shape}, Output: {output_tensor.shape}")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 调用底层算子
-torch.ops._C.mul_and_silu(
-    output_tensor,
-    input_tensor
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-print("执行成功。")
-# 简单验证计算逻辑
-d = HIDDEN_SIZE
-x = input_tensor[..., :d].float()
-y = input_tensor[..., d:].float()
-expected = x * (y / (1.0 + torch.exp(-y)))
-diff = (output_tensor.float() - expected).abs().max()
-print(f"Max Difference: {diff.item():.6f}")
-```
-## 42. gelu_and_mul
-### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def gelu_and_mul(
@@ -186,9 +91,9 @@ expected = torch.nn.functional.gelu(x, approximate='none') * y
 diff = (output_tensor - expected).abs().max()
 print(f"Max difference: {diff.item():.6f}")
 ```
-## 43. gelu_tanh_and_mul
+## 42. gelu_tanh_and_mul
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def gelu_tanh_and_mul(
@@ -270,9 +175,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 44. fatrelu_and_mul
+## 43. fatrelu_and_mul
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def fatrelu_and_mul(
@@ -368,9 +273,9 @@ diff = (output - expected).abs().max()
 print(f"Max Diff: {diff.item():.6f}")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 45. swigluoai_and_mul
+## 44. swigluoai_and_mul
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def swigluoai_and_mul(
@@ -482,9 +387,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ```
-## 46. gelu_new
+## 45. gelu_new
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 void gelu_new(
@@ -560,9 +465,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ```
-## 47. gelu_fast
+## 46. gelu_fast
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 void gelu_fast(
@@ -637,9 +542,9 @@ ref_output = torch.nn.functional.gelu(input_tensor, approximate='tanh')
 diff = (output_tensor - ref_output).abs().max()
 print(f"Max difference from torch.nn.functional.gelu(tanh): {diff.item():.6e}")
 ```
-## 48. gelu_quick
+## 47. gelu_quick
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 void gelu_quick(
@@ -711,9 +616,9 @@ print("执行成功。")
 print(f"Input Mean: {input_tensor.mean().item():.4f}")
 print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ```
-## 50. fused_add_rms_norm
+## 48. fused_add_rms_norm
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def fused_add_rms_norm(
@@ -842,9 +747,9 @@ print(f"Residual Mean (Post - Summed): {residual_tensor.mean().item():.4f}")
 rms_value = torch.sqrt(input_tensor.pow(2).mean(dim=-1) + EPSILON)
 print(f"Output RMS mean (should be approx 1.0): {rms_value.mean().item():.4f}")
 ```
-## 51. apply_repetition_penalties_
+## 49. apply_repetition_penalties_
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def apply_repetition_penalties_(
@@ -935,9 +840,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Sample logit after (Sequence 0, Token 100): {logits[0, 100].item():.4f}")
 ```
-## 52. rms_norm_static_fp8_quant
+## 50. rms_norm_static_fp8_quant
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def rms_norm_static_fp8_quant(
@@ -1043,9 +948,9 @@ print("执行成功。")
 # 简单验证输出不全为0
 print(f"Output non-zero count: {out.count_nonzero().item()}")
 ```
-## 53. fused_add_rms_norm_static_fp8_quant
+## 51. fused_add_rms_norm_static_fp8_quant
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def fused_add_rms_norm_static_fp8_quant(
@@ -1147,9 +1052,9 @@ print("执行成功。")
 print(f"Output type: {out_tensor.dtype}")
 print(f"Output shape: {out_tensor.shape}")
 ```
-## 56. batched_rotary_embedding
+## 52. batched_rotary_embedding
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def batched_rotary_embedding(
@@ -1273,9 +1178,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Query Output Mean: {query.mean().item():.4f}")
 ```
-## 57. awq_gemm
+## 53. awq_gemm
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```Python
 def awq_gemm(
@@ -1381,9 +1286,9 @@ print("执行成功。")
 print(f"Output Shape: {output.shape}")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 58. awq_dequantize
+## 54. awq_dequantize
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```Python
 def awq_dequantize(
@@ -1482,9 +1387,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 59. awq_to_gptq_4bit
+## 55. awq_to_gptq_4bit
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 torch::Tensor awq_to_gptq_4bit(torch::Tensor qweight);
@@ -1583,9 +1488,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output shape: {output.shape}")
 ```
-## 60. cutlass_moe_mm_gemm_kernel_m_w8a8
+## 56. cutlass_moe_mm_gemm_kernel_m_w8a8
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 int64_t cutlass_moe_mm_gemm_kernel_m_w8a8(
@@ -1663,4 +1568,501 @@ if kernel_m_size == -1:
 else:
     print("执行成功。")
     print(f"Kernel M Size: {kernel_m_size}")
+```
+## 57. cutlass_moe_mm_w8a8
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def cutlass_moe_mm_w8a8(
+    a: torch.Tensor,
+    b: torch.Tensor,
+    c: torch.Tensor,
+    a_scales: torch.Tensor,
+    b_scales: torch.Tensor,
+    moe_weight: torch.Tensor,
+    token_ids: torch.Tensor,
+    expert_ids: torch.Tensor,
+    num_tokens_post_padded: torch.Tensor,
+    N: int,
+    K: int,
+    EM: int,
+    num_valid_tokens: int,
+    topk: int,
+    mul_routed_weight: bool
+) -> None:
+    pass
+```
+### 功能描述
+cutlass_moe_mm_w8a8 算子实现了基于 CUTLASS 的混合专家（MoE）矩阵乘法，专门针对 W8A8（8-bit 权重和 8-bit 激活）量化场景进行了优化。该算子利用 mctlass 库在 GPU 上执行高效的 INT8 GEMM 计算，适用于大语言模型中 MoE 层的推理加速。
+它根据路由信息（token_ids 和 expert_ids），计算激活张量 a 与专家权重张量 b 之间的矩阵乘法，并将结果存储在 c 中。算子内部处理了量化缩放（通过 a_scales 和 b_scales）以及可选的路由权重乘法。
+- 计算逻辑：
+    算子执行的核心计算可以概括为量化矩阵乘法，并根据 mul_routed_weight 决定是否应用路由权重：
+
+$$
+    C = \text{Convert}((A \times B) \times S_a \times S_b)
+$$
+
+    如果 mul_routed_weight 为 True：
+
+$$
+    C_{final} = C \times W_{route}
+$$
+
+    其中：
+- $A$ 是 INT8 类型的激活输入 (`a`)
+- $B$ 是 INT8 类型的专家权重 (`b`)
+- $S_a, S_b$ 分别是输入和权重的量化缩放因子 (`a_scales`, `b_scales`)
+- $W_{route}$ 是路由门控权重 (`moe_weight`)
+- $C$ 是输出矩阵 (`c`)，通常为 BFloat16 格式
+- 主要特性：
+- 混合精度计算：输入为 INT8，内部缩放及路由权重计算采用 FP32，输出为 BFloat16，兼顾性能与精度。
+- MoE 路由支持：原生支持 MoE 架构的稀疏计算特性，通过 `token_ids` 和 `expert_ids` 索引特定的专家进行计算，避免了对所有专家进行无效计算。
+- 高效内核：底层使用针对 SM80 架构优化的 `gemm_kernel_mnk`，支持 `RowMajor` (A) 和 `ColumnMajor` (B) 布局。
+**主要功能包括：**
+- 执行 MoE 层的核心 GEMM 计算。
+- 支持 W8A8 量化，大幅降低显存带宽需求并提高计算吞吐量。
+- 自动处理 Token 到 Expert 的映射及计算。
+- 支持 Top-K 路由逻辑（通过 `topk` 参数）。
+- 可选的路由权重融合乘法，减少显存访问。
+### 参数说明
+- **a** (torch.Tensor, 入参): 激活值输入张量，数据类型为 `int8`，通常为经过重排后的 Token 序列。
+- **b** (torch.Tensor, 入参): 专家权重张量，数据类型为 `int8`，包含了所有专家的权重矩阵。
+- **c** (torch.Tensor, 出参): 输出张量，数据类型通常为 `bfloat16`，用于存储计算结果。
+- **a_scales** (torch.Tensor, 入参): 激活值张量的量化缩放因子，数据类型必须为 `float32`。
+- **b_scales** (torch.Tensor, 入参): 权重张量的量化缩放因子，数据类型必须为 `float32`。
+- **moe_weight** (torch.Tensor, 入参): 路由权重张量（Softmax output of router），表示每个 Token 分配给对应专家的权重，数据类型必须为 `float32`。
+- **token_ids** (torch.Tensor, 入参): 参与计算的 Token 索引数组，用于定位有效的输入行，数据类型必须为 `int32`。
+- **expert_ids** (torch.Tensor, 入参): 对应的专家索引数组，指示每个 Token 应该由哪个专家处理，数据类型必须为 `int32`。
+- **num_tokens_post_padded** (torch.Tensor, 入参): 填充后的 Token 总数张量，数据类型必须为 `int32`。
+- **N** (int64_t, 入参): 矩阵乘法的 N 维度（输出特征维度）。
+- **K** (int64_t, 入参): 矩阵乘法的 K 维度（输入特征维度/归约维度）。
+- **EM** (int64_t, 入参): 专家数量或专家乘数因子（Number of Experts）。
+- **num_valid_tokens** (int64_t, 入参): 当前批次中实际参与计算的有效 Token 数量（M 维度）。
+- **topk** (int64_t, 入参): 每个 Token 选择的专家数量（Top-K）。
+- **mul_routed_weight** (bool, 入参): 是否将结果乘以路由权重 `moe_weight`。
+### 返回值
+无返回值，计算结果直接写入输出张量 c 中。如果是底层 C++ 接口调用失败，可能会返回错误码（如 -1），但在 Python 封装层通常无返回值。
+### 约束与调用
+- 所有输入张量必须位于 CUDA 设备上。
+- 输入张量 `a` 和 `b` 的数据类型必须为 `int8`。
+- 输出张量 `c` 的数据类型应为 `bfloat16`。
+- 缩放因子 `a_scales`、`b_scales` 及路由权重 `moe_weight` 的数据类型必须为 `float32`。
+- 索引张量 `token_ids`、`expert_ids`、`num_tokens_post_padded` 的数据类型必须为 `int32`。
+- `num_valid_tokens` 必须大于 0。
+- 输入布局通常要求 A 为 RowMajor，B 为 ColumnMajor。
+- 输出张量 `c` 在调用前建议进行零初始化（`torch.zeros`），以避免累加未初始化内存中的 NaN 值。
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置参数
+SEED = 42
+DEVICE = "cuda"
+DTYPE_INT8 = torch.int8
+DTYPE_BF16 = torch.bfloat16
+DTYPE_FLOAT = torch.float32
+DTYPE_INT32 = torch.int32
+# 维度设置
+NUM_TOKENS = 128  # num_valid_tokens (M)
+N = 4096          # Output features
+K = 2048          # Input features
+NUM_EXPERTS = 8   # EM
+TOPK = 2
+# 初始化环境
+torch.manual_seed(SEED)
+torch.set_default_device(DEVICE)
+# ================= 数据准备 =================
+# 1. 创建 Tensor
+# 激活输入 a (M, K)
+a = torch.randint(-127, 127, (NUM_TOKENS, K), dtype=DTYPE_INT8)
+# 权重输入 b (E, N, K)
+b = torch.randint(-127, 127, (NUM_EXPERTS, N, K), dtype=DTYPE_INT8)
+# 2. 输出张量 c
+# 注意：必须使用 torch.zeros 初始化，避免累加垃圾值导致 NaN
+c = torch.zeros((NUM_TOKENS, N), dtype=DTYPE_BF16)
+# 3. 量化 Scales (必须为 float32)
+a_scales = torch.ones((NUM_TOKENS, 1), dtype=DTYPE_FLOAT)
+b_scales = torch.ones((NUM_EXPERTS, N, 1), dtype=DTYPE_FLOAT)
+# 4. MoE 路由信息 (必须为 float32)
+# 模拟权重，保证数值范围合理
+moe_weight = torch.rand((NUM_TOKENS, TOPK), dtype=DTYPE_FLOAT)
+# 5. 索引张量 (必须为 int32)
+# 模拟 Token 和 Expert IDs
+token_ids = torch.arange(NUM_TOKENS, dtype=DTYPE_INT32)
+expert_ids = torch.randint(0, NUM_EXPERTS, (NUM_TOKENS,), dtype=DTYPE_INT32)
+num_tokens_post_padded = torch.tensor([NUM_TOKENS], dtype=DTYPE_INT32)
+# 其他参数
+mul_routed_weight = True
+# ================= 算子执行 =================
+print(f"Running cutlass_moe_mm_w8a8...")
+print(f"A shape: {a.shape}, B shape: {b.shape}, N={N}, K={K}")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._C.cutlass_moe_mm_w8a8(
+    a,
+    b,
+    c,
+    a_scales,
+    b_scales,
+    moe_weight,
+    token_ids,
+    expert_ids,
+    num_tokens_post_padded,
+    N,
+    K,
+    NUM_EXPERTS,
+    NUM_TOKENS,
+    TOPK,
+    mul_routed_weight
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print("执行成功。")
+# 检查是否有 NaN
+if torch.isnan(c).any():
+    print("Warning: Output contains NaN!")
+else:
+    print(f"Output Mean: {c.mean().item():.4f}")
+    print(f"Output Max: {c.max().item():.4f}")
+```
+## 58. cutlass_moe_bf16_mm
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def cutlass_moe_bf16_mm(
+    out: torch.Tensor,
+    a: torch.Tensor,
+    b: torch.Tensor,
+    moe_weight: torch.Tensor,
+    token_ids: torch.Tensor,
+    expert_ids: torch.Tensor,
+    num_tokens_post_padded: torch.Tensor,
+    num_valid_tokens: int,
+    topk: int,
+    mul_routed_weight: bool
+) -> None:
+    pass
+```
+### 功能描述
+cutlass_moe_bf16_mm 算子实现了基于 CUTLASS 的混合专家（MoE）矩阵乘法，专门针对 BF16（BFloat16）高精度推理场景。与量化版本不同，该算子直接接受 BF16 格式的激活值和权重，利用 GPU 的 Tensor Core 执行高效的 GEMM 运算。
+它根据路由信息（token_ids 和 expert_ids），计算激活张量 a 与专家权重张量 b 之间的矩阵乘法，并将结果存储在 c 中。算子支持可选的路由权重乘法，适用于对精度要求较高的大语言模型 MoE 层。
+- 计算逻辑：
+    算子执行的核心计算为标准的 BF16 矩阵乘法，并根据 mul_routed_weight 决定是否应用路由权重：
+
+$$
+    C = (A \times B)
+$$
+
+    如果 mul_routed_weight 为 True：
+
+$$
+    C_{final} = C \times W_{route}
+$$
+
+    其中：
+- $A$ 是 BF16 类型的激活输入 (`a`)
+- $B$ 是 BF16 类型的专家权重 (`b`)
+- $W_{route}$ 是路由门控权重 (`moe_weight`)
+- $C$ 是输出矩阵 (`out`)，为 BF16 格式
+- 内部累加计算采用 FP32 (`ElementCompute = float`) 以保证数值稳定性
+- 主要特性：
+- 高精度计算：全链路支持 BFloat16 数据类型，避免了量化带来的精度损失。
+- MoE 路由支持：原生支持 MoE 架构的稀疏计算特性，通过 `token_ids` 和 `expert_ids` 索引特定的专家进行计算。
+- 高效内核：底层使用针对 SM80 架构优化的 `gemm_kernel_mnk`，支持 `RowMajor` (A) 和 `ColumnMajor` (B) 布局，充分发挥硬件性能。
+**主要功能包括：**
+- 执行 MoE 层的核心 BF16 GEMM 计算。
+- 自动处理 Token 到 Expert 的映射及计算。
+- 支持 Top-K 路由逻辑（通过 `topk` 参数）。
+- 可选的路由权重融合乘法。
+### 参数说明
+- **out** (torch.Tensor, 出参): 输出张量，数据类型为 `bfloat16`，用于存储计算结果。
+- **a** (torch.Tensor, 入参): 激活值输入张量，数据类型为 `bfloat16`，通常为经过重排后的 Token 序列，形状通常为 `[M, K]`。
+- **b** (torch.Tensor, 入参): 专家权重张量，数据类型为 `bfloat16`，形状通常为 `[E, N, K]`（假设 LayoutB 为 ColumnMajor，视具体物理布局而定）。
+- **moe_weight** (torch.Tensor, 入参): 路由权重张量，表示每个 Token 分配给对应专家的权重，数据类型必须为 `float32`。
+- **token_ids** (torch.Tensor, 入参): 参与计算的 Token 索引数组，用于定位有效的输入行，数据类型必须为 `int32`。
+- **expert_ids** (torch.Tensor, 入参): 对应的专家索引数组，指示每个 Token 应该由哪个专家处理，数据类型必须为 `int32`。
+- **num_tokens_post_padded** (torch.Tensor, 入参): 填充后的 Token 总数张量，数据类型必须为 `int32`。
+- **num_valid_tokens** (int64_t, 入参): 当前批次中实际参与计算的有效 Token 数量（M 维度）。
+- **topk** (int64_t, 入参): 每个 Token 选择的专家数量（Top-K）。
+- **mul_routed_weight** (bool, 入参): 是否将结果乘以路由权重 `moe_weight`。
+### 返回值
+无返回值，计算结果直接写入输出张量 out 中。如果是底层 C++ 接口调用失败，可能会返回错误码，但在 Python 封装层通常无返回值。
+### 约束与调用
+- 所有输入张量必须位于 CUDA 设备上。
+- 输入张量 `a`、`b` 和输出张量 `out` 的数据类型必须为 `bfloat16` (`torch.bfloat16`)。
+- 路由权重 `moe_weight` 的数据类型必须为 `float32` (`torch.float32`)。
+- 索引张量 `token_ids`、`expert_ids`、`num_tokens_post_padded` 的数据类型必须为 `int32` (`torch.int32`)。
+- `num_valid_tokens` 必须大于 0。
+- 输入布局要求 A 为 RowMajor，B 为 ColumnMajor。
+- `ArchTag` 为 `sm80`，意味着该算子针对特定的计算能力架构进行了优化。
+- 输出张量 `out` 在调用前建议进行零初始化（`torch.zeros`），以避免在 TopK > 1 累加场景下引入未初始化内存中的随机值。
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置参数
+SEED = 42
+DEVICE = "cuda"
+DTYPE_BF16 = torch.bfloat16
+DTYPE_FLOAT = torch.float32
+DTYPE_INT32 = torch.int32
+# 维度设置
+NUM_TOKENS = 128  # num_valid_tokens (M)
+N = 4096          # Output features
+K = 2048          # Input features
+NUM_EXPERTS = 8   # E
+TOPK = 2
+# 初始化环境
+torch.manual_seed(SEED)
+torch.set_default_device(DEVICE)
+# ================= 数据准备 =================
+# 1. 创建 Tensor
+# 激活输入 a (M, K)
+a = torch.randn((NUM_TOKENS, K), dtype=DTYPE_BF16)
+# 权重输入 b (E, N, K)
+# 注意：C++代码中 b.size(1) 映射为 N，b.size(2) 映射为 K (或相反取决于物理布局，此处假设常见形状)
+b = torch.randn((NUM_EXPERTS, N, K), dtype=DTYPE_BF16)
+# 2. 输出张量 out
+# 必须使用 torch.zeros 初始化
+out = torch.zeros((NUM_TOKENS, N), dtype=DTYPE_BF16)
+# 3. MoE 路由信息 (必须为 float32)
+moe_weight = torch.rand((NUM_TOKENS, TOPK), dtype=DTYPE_FLOAT)
+# 4. 索引张量 (必须为 int32)
+token_ids = torch.arange(NUM_TOKENS, dtype=DTYPE_INT32)
+expert_ids = torch.randint(0, NUM_EXPERTS, (NUM_TOKENS,), dtype=DTYPE_INT32)
+num_tokens_post_padded = torch.tensor([NUM_TOKENS], dtype=DTYPE_INT32)
+# 其他参数
+mul_routed_weight = True
+# ================= 算子执行 =================
+print(f"Running cutlass_moe_bf16_mm...")
+print(f"A shape: {a.shape}, B shape: {b.shape}")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._C.cutlass_moe_bf16_mm(
+    out,
+    a,
+    b,
+    moe_weight,
+    token_ids,
+    expert_ids,
+    num_tokens_post_padded,
+    NUM_TOKENS,
+    TOPK,
+    mul_routed_weight
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print("执行成功。")
+if torch.isnan(out).any():
+    print("Warning: Output contains NaN!")
+else:
+    print(f"Output Mean: {out.mean().item():.4f}")
+```
+## 59. cutlass_scaled_mm
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def cutlass_scaled_mm(
+    out: torch.Tensor,
+    a: torch.Tensor,
+    b: torch.Tensor,
+    a_scales: torch.Tensor,
+    b_scales: torch.Tensor,
+    bias: Optional[torch.Tensor]
+) -> None:
+    pass
+```
+### 功能描述
+cutlass_scaled_mm 算子实现了基于 CUTLASS 库的高效缩放矩阵乘法（Scaled GEMM）。该算子专为 INT8 量化推理设计，能够利用 GPU 的 Tensor Core 进行高速的低精度计算，同时保持高精度的累加和输出。
+它计算两个 INT8 张量 a 和 b 的乘积，应用 FP32 类型的量化缩放因子，并可选地加上偏置项，最终将结果输出为 BFloat16 格式。
+此实现支持 2D 矩阵乘法以及 3D 批量矩阵乘法（Batch GEMM），并针对 SM80 架构进行了特定优化。
+- 计算公式：
+    该算子执行以下计算：
+
+$$
+    \text{Out} = \text{Convert}\left ( (A \times B) \odot S_a \odot S_b + \text{Bias} \right)
+$$
+
+    其中：
+- $A \in \mathbb{Z}^{M \times K}$ 是输入张量 (`a`)，数据类型为 `int8`。
+- $B \in \mathbb{Z}^{K \times N}$ 是权重张量 (`b`)，数据类型为 `int8`。
+- $S_a$ 是输入 `a` 的缩放因子 (`a_scales`)，数据类型为 `float32`。
+- $S_b$ 是权重 `b` 的缩放因子 (`b_scales`)，数据类型为 `float32`。
+- $\text{Bias}$ 是可选的偏置张量 (`bias`)，数据类型为 `bfloat16`。
+- $\text{Out}$ 是输出张量 (`out`)，数据类型为 `bfloat16`。
+- $\odot$ 表示广播乘法。
+- 内部累加计算使用 FP32 (`ElementCompute = float`) 以确保精度。
+**主要功能包括：**
+- 高性能 INT8 GEMM：利用底层 CUTLASS/MCTLAS 库，针对 INT8 输入和 BFloat16 输出进行了高度优化。
+- 缩放机制：支持输入和权重的独立缩放（反量化），缩放因子保持在 FP32 精度。
+- 偏置融合：支持在 GEMM 计算后直接融合偏置加法（Epilogue Fusion），减少显存访问开销。
+- 批量计算支持：能够自动识别输入维度，支持 `[Batch, M, K]` 和 `[Batch, K, N]` 形状的批量矩阵乘法。
+- 混合精度：输入 Int8 -> 累加 Float32 -> 输出 BFloat16。
+### 参数说明
+- **out** (torch.Tensor, 出参): 输出张量，数据类型为 `bfloat16`，形状为 `[M, N]` 或 `[Batch, M, N]`。
+- **a** (torch.Tensor, 入参): 激活值输入张量，数据类型为 `int8`，形状为 `[M, K]` 或 `[Batch, M, K]`。
+- **b** (torch.Tensor, 入参): 权重输入张量，数据类型为 `int8`，形状为 `[K, N]` 或 `[Batch, K, N]`。
+- **a_scales** (torch.Tensor, 入参): 激活值的缩放因子，数据类型为 `float32`。
+- **b_scales** (torch.Tensor, 入参): 权重的缩放因子，数据类型为 `float32`。
+- **bias** (Optional[torch.Tensor], 入参): 可选的偏置张量，数据类型为 `bfloat16`。如果提供，其形状应支持广播到输出形状（通常为 `[N]`）。
+### 返回值
+无返回值，计算结果直接写入输出张量 out 中
+### 约束与调用
+- 所有输入张量必须位于 CUDA 设备上
+- 输入张量 `a`和 `b` 的数据类型必须为 `int8`
+- 输出张量 `out` 和偏置 `bias`（如果存在）的数据类型必须为 `bfloat16`
+- 缩放因子 `a_scales` 和 `b_scales` 的数据类型必须为 `float32`
+- `a` 和 `b` 的维度必须满足矩阵乘法规则（K 维度匹配）
+- 如果输入是 3D 张量，`a` 和 `b` 的 Batch 维度必须一致
+- 内存布局：代码中指定 LayoutA 为 `RowMajor`，LayoutB 为 `ColumnMajor`，调用时需确保数据布局符合预期
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置参数
+SEED = 0
+DEVICE = "cuda"
+DTYPE_INT8 = torch.int8
+DTYPE_BF16 = torch.bfloat16
+DTYPE_FLOAT = torch.float32
+# 维度设置
+M = 128
+N = 4096
+K = 2048
+# 初始化环境
+torch.manual_seed(SEED)
+torch.set_default_device(DEVICE)
+# ================= 数据准备 =================
+# 1. 创建 Tensor
+# 输入 A: [M, K]
+a = torch.randint(-127, 127, (M, K), dtype=DTYPE_INT8)
+# 权重 B: [K, N]
+b = torch.randint(-127, 127, (K, N), dtype=DTYPE_INT8)
+# 输出 Out: [M, N]
+out = torch.empty((M, N), dtype=DTYPE_BF16)
+# 2. Scales
+# 假设 A 是 Per-Token 缩放, B 是 Per-Channel 缩放
+a_scales = torch.randn(M, 1, dtype=DTYPE_FLOAT)
+b_scales = torch.randn(1, N, dtype=DTYPE_FLOAT)
+# 3. Bias (可选)
+bias = torch.randn(N, dtype=DTYPE_BF16)
+# ================= 算子执行 =================
+print(f"Running cutlass_scaled_mm...")
+print(f"A: {a.shape}, B: {b.shape}")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用算子
+torch.ops._C.cutlass_scaled_mm(
+    out,
+    a,
+    b,
+    a_scales,
+    b_scales,
+    bias
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print("执行成功。")
+print(f"Output Mean: {out.mean().item():.4f}")
+```
+## 60. cutlass_scaled_mm_azp
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def cutlass_scaled_mm_azp(
+    out: torch.Tensor,
+    a: torch.Tensor,
+    b: torch.Tensor,
+    a_scales: torch.Tensor,
+    b_scales: torch.Tensor,
+    azp_adj: torch.Tensor,
+    azp: Optional[torch.Tensor],
+    bias: Optional[torch.Tensor]
+) -> None:
+    pass
+```
+### 功能描述
+`cutlass_scaled_mm_azp` 算子基于 Cutlass 库实现带非对称零点（Asymmetric Zero Point, AZP）校正的 INT8 矩阵乘法。该算子用于量化推理场景，支持 per-token 和 per-channel 的动态缩放及零点偏移校正。
+- 计算逻辑：
+    算子计算 $C = \alpha (A \times B) + \beta$ ，并在此基础上应用 AZP 修正项。
+
+$$
+    \text{Out} = \text{ScaledMM}(A, B, \text{scales}) + \text{AZP\\_Correction} + \text{Bias}
+$$
+
+    其中包含针对输入 $A$ （Per-Token）和权重 $B$ （Per-Channel）的零点调整。
+- 主要特性：
+- 输入矩阵为 INT8 类型。
+- 支持 FP32 类型的缩放因子以保证精度。
+- 支持 Int32 类型的零点调整项。
+- 针对 NVIDIA GPU 架构（SM80+）及国产异构卡进行了底层优化。
+### 参数说明
+- **out** (torch.Tensor, 出参): 输出张量，形状为 `[M, N]`，通常为 FP16 或 BF16。
+- **a** (torch.Tensor, 入参): 输入矩阵 A，形状为 `[M, K]`，INT8 类型，行主序。
+- **b** (torch.Tensor, 入参): 输入矩阵 B，形状为 `[K, N]`，INT8 类型，列主序。
+- **a_scales** (torch.Tensor, 入参): A 的缩放因子，形状为 `[M]`，必须为 **Float32**。
+- **b_scales** (torch.Tensor, 入参): B 的缩放因子，形状为 `[N]`，必须为 **Float32**。
+- **azp_adj** (torch.Tensor, 入参): 零点调整项（Per-Channel），形状为 `[N]`，Int32 类型。
+- **azp** (Optional[torch.Tensor], 入参): 零点项（Per-Token），形状为 `[M]`，Int32 类型，可选。
+- **bias** (Optional[torch.Tensor], 入参): 偏置，形状为 `[N]`，类型与 `out` 一致，可选。
+### 返回值
+无返回值，计算结果写入 `out` 张量。
+### 约束与调用
+- 设备限制: 所有 Tensor 必须在 CUDA 设备上。
+- 形状限制:
+- $A$ : `[M, K]`
+- $B$ : `[K, N]`
+- $K$ 维度通常要求 16 字节对齐。
+- 类型限制:
+- `a`, `b`: torch.int8
+- `a_scales`, `b_scales`: torch.float32
+- `azp`, `azp_adj`: torch.int32
+- 内存布局: `b` 矩阵建议为列主序（Column Major），即转置后的连续内存。
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置
+DEVICE = "cuda"
+M, N, K = 128, 64, 256
+torch.set_default_device(DEVICE)
+# 1. 数据准备
+# A: [M, K], Int8
+a = torch.randint(-128, 127, (M, K), dtype=torch.int8)
+# B: [K, N], Int8, Column Major
+# 先创建 [N, K] 再转置，以满足底层对内存布局的要求
+b_raw = torch.randint(-128, 127, (N, K), dtype=torch.int8)
+b = b_raw.t()
+# 2. Scales (必须是 Float32)
+a_scales = torch.rand(M, dtype=torch.float32) / 100.0
+b_scales = torch.rand(N, dtype=torch.float32) / 100.0
+# 3. AZP 参数 (Int32)
+# azp_adj 对应维度 N
+azp_adj = torch.randint(0, 10, (N,), dtype=torch.int32)
+# azp 对应维度 M
+azp = torch.randint(0, 10, (M,), dtype=torch.int32)
+# 4. Bias & Output
+bias = torch.randn(N, dtype=torch.float16)
+out = torch.zeros((M, N), dtype=torch.float16)
+# 5. 执行
+print(f"Running cutlass_scaled_mm_azp...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._C.cutlass_scaled_mm_azp(
+    out,
+    a,
+    b,
+    a_scales,
+    b_scales,
+    azp_adj,
+    azp,
+    bias
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print(f"Output Mean: {out.mean().item():.4f}")
 ```
