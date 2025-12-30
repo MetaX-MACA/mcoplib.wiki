@@ -1245,9 +1245,9 @@ output = op.gptq_marlin_gemm(
 print("gptq_marlin_gemm computation completed")
 print(f"Output shape: {output.shape}")
 ```
-## 33. get_cuda_view_from_cpu_tensor
+## 32. get_cuda_view_from_cpu_tensor
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 torch::Tensor get_cuda_view_from_cpu_tensor(torch::Tensor& cpu_tensor);
@@ -1326,9 +1326,9 @@ if torch.cuda.is_available():
     torch.cuda.synchronize()
 print(f"Modified CPU Value[0]: {cpu_tensor[0].item():.4f}")
 ```
-## 34. paged_attention_v1
+## 33. paged_attention_v1
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def paged_attention_v1(
@@ -1510,9 +1510,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 35. paged_attention_v2
+## 34. paged_attention_v2
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def paged_attention_v2(
@@ -1711,9 +1711,9 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 36. merge_attn_states
+## 35. merge_attn_states
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def merge_attn_states(
@@ -1831,9 +1831,9 @@ print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 print(f"Output LSE Mean: {output_lse.mean().item():.4f}")
 ```
-## 37. convert_vertical_slash_indexes
+## 36. convert_vertical_slash_indexes
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def convert_vertical_slash_indexes(
@@ -1962,9 +1962,9 @@ print("执行成功。")
 print(f"Block Count Mean: {block_count.float().mean().item():.4f}")
 print(f"Column Count Mean: {column_count.float().mean().item():.4f}")
 ```
-## 38. convert_vertical_slash_indexes_mergehead
+## 37. convert_vertical_slash_indexes_mergehead
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def convert_vertical_slash_indexes_mergehead(
@@ -2096,9 +2096,9 @@ print("执行成功。")
 print(f"Block Count Max: {block_count.max().item()}")
 print(f"Column Count Max: {column_count.max().item()}")
 ```
-## 39. silu_and_mul
+## 38. silu_and_mul
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def silu_and_mul(
@@ -2180,9 +2180,9 @@ x, y = input_tensor.chunk(2, dim=-1)
 expected = torch.nn.functional.silu(x) * y
 print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ```
-## 40. silu_and_mul_quant
+## 39. silu_and_mul_quant
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550
 ### 接口原型
 ```C++
 def silu_and_mul_quant(
@@ -2265,4 +2265,99 @@ if torch.cuda.is_available():
 print("执行成功。")
 # 由于 output 是 FP8，打印数值可能需要转换回 float 查看近似值
 print(f"Output Mean (cast to float): {output.float().mean().item():.4f}")
+```
+## 40. mul_and_silu
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def mul_and_silu(
+    out: torch.Tensor,
+    input: torch.Tensor
+) -> None:
+    pass
+```
+### 功能描述
+mul_and_silu 算子实现了一种融合的激活与门控机制。该算子是 vLLM 中用于高效执行前馈神经网络（FFN）或多层感知机（MLP）中间层计算的 CUDA 内核。
+此实现通过将输入张量在最后一个维度上一分为二，对后半部分应用 SiLU 激活函数，然后与前半部分进行逐元素乘法。这种操作通常用于门控线性单元（Gated Linear Units）的变体计算中，通过融合操作减少内存访问次数（Kernel Fusion），从而显著提升计算吞吐量。
+- 计算公式：
+    输入张量 input 被视为两个逻辑部分 $x$ 和 $y$ ，沿最后一个维度分割：
+
+$$
+    \text{input} = [x, y]
+$$
+
+    其中：
+- $x \in \mathbb{R}^{\dots \times D}$ 是输入的前半部分
+- $y \in \mathbb{R}^{\dots \times D}$ 是输入的后半部分
+- $D$ 是输出维度 (`d`)，输入维度为 $2D$
+    输出计算如下：
+
+$$
+    \text{out} = x \odot \text{SiLU}(y)
+$$
+
+    SiLU（Sigmoid Linear Unit）激活函数定义为：
+
+$$
+    \text{SiLU}(z) = \frac{z}{1 + e^{-z}}
+$$
+
+**主要功能包括：**
+- 高效的逐元素融合计算，避免了多次显存读写。
+- 原生支持 `mul_and_silu` 逻辑，即对输入的后半部分进行激活，与前半部分相乘（注意这与 `silu_and_mul` 的激活顺序相反）。
+- 自动处理向量化加载（Vectorized Loads），优化内存带宽利用率。
+- 支持多种浮点数据类型（FP16, BF16, FP32）。
+### 参数说明
+- **out** (torch.Tensor, 出参): 输出张量，形状为 `[..., d]`，存储计算结果
+- **input** (torch.Tensor, 入参): 输入张量，形状为 `[..., 2 * d]`，包含拼接在一起的门控分量和值分量
+### 返回值
+无返回值，计算结果直接写入输出张量 out 中
+### 约束与调用
+- 所有输入张量必须位于 CUDA 设备上
+- `input` 张量的最后一个维度必须是偶数
+- `out` 张量的最后一个维度必须是 `input` 张量最后一个维度的一半
+- `input` 和 `out` 的其他维度（Batch size, Token num 等）必须完全一致
+- 内存布局要求：输入张量建议是连续存储的，以获得最佳性能
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置参数
+SEED = 0
+DEVICE = "cuda"
+DTYPE = torch.float16
+# 维度设置
+NUM_TOKENS = 128
+HIDDEN_SIZE = 4096  # d
+INPUT_SIZE = HIDDEN_SIZE * 2  # 2 * d
+# 初始化环境
+torch.manual_seed(SEED)
+torch.set_default_device(DEVICE)
+# ================= 数据准备 =================
+# 1. 创建 Tensor
+# input 包含 [gate, value] 或 [x, y]，维度为 [..., 2*d]
+input_tensor = torch.randn(NUM_TOKENS, INPUT_SIZE, dtype=DTYPE)
+# out 维度为 [..., d]
+output_tensor = torch.empty(NUM_TOKENS, HIDDEN_SIZE, dtype=DTYPE)
+# ================= 算子执行 =================
+print(f"Running mul_and_silu...")
+print(f"Input: {input_tensor.shape}, Output: {output_tensor.shape}")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用底层算子
+torch.ops._C.mul_and_silu(
+    output_tensor,
+    input_tensor
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print("执行成功。")
+# 简单验证计算逻辑
+d = HIDDEN_SIZE
+x = input_tensor[..., :d].float()
+y = input_tensor[..., d:].float()
+expected = x * (y / (1.0 + torch.exp(-y)))
+diff = (output_tensor.float() - expected).abs().max()
+print(f"Max Difference: {diff.item():.6f}")
 ```
