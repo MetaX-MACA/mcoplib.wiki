@@ -32,7 +32,7 @@ $$
 - $\text{qmin}$ 和 $\text{qmax}$ 是目标数据类型 $\text{dst\\_dtype}$ 的取值范围边界：
 - 若 $\text{dst\\_dtype} = \text{int8}$ ，则 $\text{qmin} = -128$ ， $\text{qmax} = 127$
 - 其他整数类型按对应 dtype 的固有范围确定
-- $\max(|\text{hidden\\_states}|)$ 表示对 $\text{hidden\\_states}$ 在 $B \times S$ 维度上取绝对值后的最大值（按特征维度 $D$ 独立计算）
+- $\max (|\text{hidden\\_states}|)$ 表示对 $\text{hidden\\_states}$ 在 $B \times S$ 维度上取绝对值后的最大值（按特征维度 $D$ 独立计算）
 - $\text{round}(\cdot)$ 表示四舍五入取整操作
 - $\text{clip}(\cdot, \text{qmin}, \text{qmax})$ 表示将数值裁剪到 $\text{qmin}$ 和 $\text{qmax}$ 之间，确保符合目标 dtype 范围
   补充说明：
@@ -307,7 +307,7 @@ $$
   \hat{Y} = \text{Quant}\left( (X \cdot W) + R, \frac{\max_{d}|(X \cdot W + R)_{n,d}| + \epsilon}{Q_{\text{max}}} \right)
 $$
 
-  其中 $\text{Quant}(x,S_n)$ 表示按缩放因子 $S_n$ 对 $x$ 执行量化操作
+  其中 $\text{Quant}(x, S_n)$ 表示按缩放因子 $S_n$ 对 $x$ 执行量化操作
   矩阵乘加和残差连接：
 
 $$
@@ -343,15 +343,15 @@ $$
 - $W \in \mathbb{R}^{D \times D}$ 是隐藏层权重张量
 - $R \in \mathbb{R}^{N \times D}$ 是残差连接张量，维度与输入一致
 - $P \in \mathbb{R}^{N \times D}$ 是乘加+残差后的中间结果张量
-- $\mathbf{P}_{n,v}$ 是向量优化版中间结果（ $v$ 为向量索引，向量长度 $L$=vec_len）
+- $\mathbf{P}_{n, v}$ 是向量优化版中间结果（ $v$ 为向量索引，向量长度 $L$=vec_len）
 - $X_n$ 是输入第 $n$ 个 Token 的特征向量（ $1 \times D$ ）， $W_d$ 是权重第 $d$ 列向量（ $D \times 1$ ）
-- $X_{n,v}/W_v/R_{n,v}$ 是长度为 $L$ 的向量， $\odot$ 表示逐元素乘法， $\cdot$ 表示向量点积
+- $X_{n, v}/W_v/R_{n, v}$ 是长度为 $L$ 的向量， $\odot$ 表示逐元素乘法， $\cdot$ 表示向量点积
 - $M_n$ 是第 $n$ 个 Token 中间结果的最大绝对值（块内归约得到）
 - $S \in \mathbb{R}^N$ 是 Token 级动态量化缩放因子张量
 - $Q_{\text{max}}$ 是量化类型最大值
 - $\epsilon$ 是防止除零的小值（默认 $10^{-6}$ ）
 - $\hat{Y} \in \mathbb{Z}^{N \times D}$ 是量化后的输出张量（整数类型）
-- $\text{clamp}(x,a,b)$ 表示将 $x$ 截断到 $[a,b]$ 范围， $\text{round}(x)$ 表示四舍五入取整
+- $\text{clamp}(x, a, b)$ 表示将 $x$ 截断到 $[a, b]$ 范围， $\text{round}(x)$ 表示四舍五入取整
   算子优化目标：
 
 $$
@@ -364,7 +364,7 @@ $$
   \max_{n,d} \left| P_{n,d} - \hat{Y}_{n,d} \cdot S_n \right| \leq Q_{\text{max}} \cdot \epsilon
 $$
 
-  其中 $\hat{Y}_{n,d} \cdot S_n$ 是量化结果的反量化值，约束量化前后的最大绝对误差不超过阈值。
+  其中 $\hat{Y}_{n, d} \cdot S_n$ 是量化结果的反量化值，约束量化前后的最大绝对误差不超过阈值。
   **主要功能包括：**
 - 基于 CUDA 实现 RMS 归一化预处理，稳定输入特征数值范围
 - 支持残差连接与矩阵乘加融合计算，保留原始特征并完成线性变换
@@ -961,7 +961,7 @@ $$
 - $\text{w2\\_scale} \in \mathbb{R}^{D}$ ：权重缩放因子张量，参与乘法阶段的逐元素数值调整；
 - $\text{reorder\\_topk\\_ids} \in \mathbb{Z}^{L}$ ：TopK 重排序索引张量， $L$ 为输出张量总元素数，索引值范围为 $[0, B \times T \times D \times E)$ ；
 - $\text{out} \in \mathbb{Z}^{L}$ （或 $\mathbb{R}^{L}$ ）：输出张量，存储融合操作的最终结果，数据类型由量化策略决定；
-- $\sigma(x) = \frac{1}{1 + e^{-x}}$ ：Sigmoid 激活函数，是 SiLU 操作的核心子函数；
+- $\sigma (x) = \frac{1}{1 + e^{-x}}$ ：Sigmoid 激活函数，是 SiLU 操作的核心子函数；
 - $\text{quant\\_scale} \in \mathbb{R}^{+}$ ：量化缩放因子，用于将浮点结果映射为量化值；
 - $\text{quant\\_min} \in \mathbb{Z}$ 、 $\text{quant\\_max} \in \mathbb{Z}$ ：量化值的上下限，用于裁剪超出范围的量化结果；
 - $\text{start\\_expert\\_id} \in \mathbb{Z}$ 、 $\text{end\\_expert\\_id} \in \mathbb{Z}$ ：专家范围边界，满足 $0 \leq \text{start\\_expert\\_id} < \text{end\\_expert\\_id} \leq E$ ， $e$ 为专家维度的索引；
@@ -1245,7 +1245,160 @@ output = op.gptq_marlin_gemm(
 print("gptq_marlin_gemm computation completed")
 print(f"Output shape: {output.shape}")
 ```
-## 32. get_cuda_view_from_cpu_tensor
+## 32. fused_moe_gate_deepseek
+### 支持的产品型号
+- 支持 CUDA 的 GPU 设备（如 NVIDIA A100、H100 等）
+### 接口原型
+```python
+def fused_moe_gate_deepseek(
+    gating_outputs: torch.Tensor,
+    correction_bias: torch.Tensor,
+    out_routing_weights: torch.Tensor,
+    out_selected_experts: torch.Tensor,
+    topk: int,
+    renormalize: bool,
+    num_expert_group: int,
+    topk_group: int,
+    num_fused_shared_experts: int,
+    scale_factor: float,
+    moegate_type: Optional[int] = None
+) -> None
+```
+### 功能描述
+fused_moe_gate_deepseek 是 DeepSeek 混合专家（MoE）模型的融合门控算子，集成了门控输出校正、TopK 专家选择、路由权重计算及重归一化等步骤。该算子通过融合 MoE 门控阶段的多个子操作，减少内存交互开销，提升大模型 MoE 层门控阶段的计算效率，是 MoE 模型推理中的核心门控计算组件。
+- 计算公式：
+    输入门控对数概率张量定义, 算子核心输入为 MoE 专家的门控对数概率张量，无额外残差输入：
+
+$$
+    \text{gate\\_logits}_{b,s,e} \in \mathbb{R}^{B \times S \times E}
+$$
+
+    其中： $B$ 为 batch size， $S$ 为序列长度， $E$ 为 MoE 结构的专家总数， $b \in [0, B-1], s \in [0, S-1], e \in [0, E-1]$ 。算子超参包含： $K$ 为激活专家数 $\text{top\\_k}$ （正整数， $K \ll E$ ）， $\epsilon$ 为数值稳定小量（ $\epsilon>0$ ，通常取 $10^{-6}$ ）。
+    逐 Token 筛选 Top-K 门控对数概率与专家索引, 对每个 Token（即每个 $(b, s)$ 位置），在专家维度 $E$ 上筛选出数值最大的 $K$ 个门控对数概率值，同时获取其对应的专家索引：
+
+$$
+    \begin{cases}
+    \text{topk\\_logits}_{b,s,k} = \text{TopK}(\text{gate\\_logits}_{b,s,:}, K) \\
+    \text{topk\\_indices}_{b,s,k} = \text{ArgTopK}(\text{gate\\_logits}_{b,s,:}, K)
+    \end{cases}
+$$
+
+    其中： $\text{topk\\_logits} \in \mathbb{R}^{B \times S \times K}$ ，为筛选后的 Top-K 门控对数概率； $\text{topk\\_indices} \in \mathbb{Z}^{B \times S \times K}$ ，为对应 Top-K 概率的专家编号（整数类型）， $k \in [0, K-1]$ 。
+    逐 Token 数值稳定的 Top-K Softmax 归一化, 为避免指数运算数值溢出，对每个 Token 的 Top-K 门控对数概率做去中心化处理后，执行 Softmax 计算，得到原始专家权重，同时加入稳定小量防止除零：
+
+$$
+    \begin{align}
+    \text{shifted\\_logits}_{b,s,k} &= \text{topk\\_logits}_{b,s,k} - \max_{k'=0}^{K-1}\text{topk\\_logits}_{b,s,k'} \\
+    \text{exp\\_logits}_{b,s,k} &= \exp(\text{shifted\\_logits}_{b,s,k}) \\
+    \text{raw\\_weights}_{b,s,k} &= \frac{\text{exp\\_logits}_{b,s,k}}{\sum_{k'=0}^{K-1}\text{exp\\_logits}_{b,s,k'} + \epsilon}
+    \end{align}
+$$
+
+    其中： $\text{raw\\_weights} \in \mathbb{R}^{B \times S \times K}$ ，为 Softmax 归一化后的原始专家权重，权重取值范围 $[0,1]$ ， $\exp (\cdot)$ 为自然指数函数， $\max (\cdot)$ 为取最大值函数。
+    逐 Token 门控权重归一化校准, 对原始专家权重做二次归一化，保证每个 Token 的激活专家权重之和严格为 1，是 DeepSeek-MoE 门控的核心融合逻辑，进一步提升数值稳定性：
+
+$$
+    \text{gate\\_weights}_{b,s,k} = \frac{\text{raw\\_weights}_{b,s,k}}{\sum_{k'=0}^{K-1}\text{raw\\_weights}_{b,s,k'} + \epsilon}
+$$
+
+    其中： $\text{gate\\_weights} \in \mathbb{R}^{B \times S \times K}$ ，为算子最终输出的专家门控权重，满足 $\sum_{k=0}^{K-1}\text{gate\\_weights}_{b, s, k} \approx 1$ 。
+    算子最终双输出, 该融合算子为**双输出张量**，无额外中间张量输出，最终输出为：
+
+$$
+    \text{outputs} = (\text{gate\\_weights}, \text{topk\\_indices})
+$$
+
+    其中：主输出 $\text{gate\\_weights}$ 为浮点型专家权重，用于后续 MoE 专家输出的加权融合；辅输出 $\text{topk\\_indices}$ 为整型专家索引，用于筛选激活的 MoE 专家计算结果。
+### 参数说明
+- **gating_outputs** (torch.Tensor, 入参): 门控网络的输出张量，形状通常为（B, num_experts）（B 为批大小，num_experts 为专家总数），支持数据类型为 float16/bfloat16
+- **correction_bias** (torch.Tensor, 入参): 门控输出的校正偏置张量，形状为（num_experts），支持数据类型为 float16/bfloat16
+- **out_routing_weights** (torch.Tensor, 出参): 输出的专家路由权重张量，形状为（B, num_selected_experts）（num_selected_experts 为单样本选中的专家数），数据类型为 float16/bfloat16
+- **out_selected_experts** (torch.Tensor, 出参): 输出的选中专家索引张量，形状为（B, num_selected_experts），数据类型为 int32
+- **topk** (int, 入参): 单样本全局选择的专家数量
+- **renormalize** (bool, 入参): 是否对路由权重执行重归一化的标志位
+- **num_expert_group** (int, 入参): 专家的分组数量
+- **topk_group** (int, 入参): 每个专家分组内选择的专家数量
+- **num_fused_shared_experts** (int, 入参): 融合的共享专家数量
+- **scale_factor** (float, 入参): 路由权重的缩放因子
+- **moegate_type** (Optional[int], 入参): MoE 门控类型标识，仅支持取值 0（DEEPSEEK）或 1（SOFTMAX）；默认值为 0
+### 返回值
+该算子无返回值，所有输出（路由权重、选中专家索引）均通过指定的出参张量（out_routing_weights、out_selected_experts）返回。
+### 约束与调用
+- 所有输入/出参张量必须部署在 CUDA 设备上
+- gating_outputs 的形状需与 correction_bias 的形状（num_experts）匹配，即 gating_outputs 最后一维为 num_experts
+- out_routing_weights、out_selected_experts 的形状需为（B, num_selected_experts），其中 num_selected_experts 由 topk、topk_group 等参数共同确定
+- 数据类型约束：gating_outputs、correction_bias 支持 float16/bfloat16；out_routing_weights 支持 float16/bfloat16；out_selected_experts 必须为 int32 类型
+- moegate_type 仅允许取值 0 或 1，传入其他值会触发参数校验错误
+- topk 的取值需符合逻辑约束（如 num_fused_shared_experts>0 时，topk 需为 0），具体以代码内的 TORCH_CHECK 校验规则为准
+- scale_factor 需为有效的浮点数值，用于路由权重的缩放计算
+### 调用示例
+```python
+import torch
+import mcoplib.op as op
+# 设置计算设备
+device = "cuda"
+# 1. 定义超参数 
+batch_size = 4
+seq_len = 1024
+num_tokens = batch_size * seq_len
+num_experts = 256    
+num_expert_group = 8      
+topk = 8                  
+topk_group = 3           
+num_shared_experts = 0    
+moegate_type = 0     
+# 2. 创建输入张量
+gating_outputs = torch.randn(
+    num_tokens, num_experts,
+    dtype=torch.float16,
+    device=device,
+    requires_grad=True
+)
+# correction_bias: [num_experts], 用于修正 gating 的偏置
+correction_bias = torch.zeros(
+    num_experts,
+    dtype=torch.float16,
+    device=device
+)
+# 3. 预分配输出张量 (根据 C++ 签名，需要传入 output buffer)
+out_routing_weights = torch.empty(
+    num_tokens, topk,
+    dtype=torch.float32,
+    device=device
+)
+# out_selected_experts: [tokens, topk], 索引必须是 int32
+out_selected_experts = torch.empty(
+    num_tokens, topk,
+    dtype=torch.int32,
+    device=device
+)
+# 其他标量参数
+renormalize = True
+scale_factor = 1.0 # 缩放因子，moegate_type=0 时通常配合使用
+# 4. 调用算子
+op.fused_moe_gate_deepseek(
+    gating_outputs,         # 输入：门控分数
+    correction_bias,        # 输入：偏置
+    out_routing_weights,    # 输出：路由权重 (In-place 修改)
+    out_selected_experts,   # 输出：选中专家索引 (In-place 修改)
+    topk,                   # int: TopK 数量
+    renormalize,            # bool: 是否重新归一化
+    num_expert_group,       # int: 专家组数
+    topk_group,             # int: 组内 TopK
+    num_shared_experts,     # int: 共享专家数
+    scale_factor,           # float: 缩放因子
+    moegate_type            # int: Gate 类型 (0=DeepSeek)
+)
+print("fused_moe_gate_deepseek computation completed")
+print(f"Input shape: {gating_outputs.shape}")
+print(f"Output Weights shape: {out_routing_weights.shape}, dtype: {out_routing_weights.dtype}")
+print(f"Output Indices shape: {out_selected_experts.shape}, dtype: {out_selected_experts.dtype}")
+# 结果验证
+print(f"\nExample output (first token):")
+print(f"Selected Experts: {out_selected_experts[0].tolist()}")
+print(f"Routing Weights: {out_routing_weights[0].tolist()}")
+```
+## 33. get_cuda_view_from_cpu_tensor
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1326,7 +1479,7 @@ if torch.cuda.is_available():
     torch.cuda.synchronize()
 print(f"Modified CPU Value[0]: {cpu_tensor[0].item():.4f}")
 ```
-## 33. paged_attention_v1
+## 34. paged_attention_v1
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1510,7 +1663,7 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 34. paged_attention_v2
+## 35. paged_attention_v2
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1711,7 +1864,7 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 ```
-## 35. merge_attn_states
+## 36. merge_attn_states
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1780,7 +1933,7 @@ $$
 无返回值，计算结果直接写入输出张量 `output` 和 `output_lse`（若提供）中。
 ### 约束与调用
 - 所有输入张量必须位于 CUDA 设备上。
-- `output`, `prefix_output`, `suffix_output` 的最后两个维度必须在内存中连续（即 stride 满足 `stride(-2) == head_size` 且 `stride(-1) == 1`）。
+- `output`, `prefix_output`, `suffix_output` 的最后两个维度必须在内存中连续（即 stride 满足 `stride (-2) == head_size` 且 `stride (-1) == 1`）。
 - `head_size` 必须是 `pack_size` 的倍数（对于 Float 为 4 的倍数，对于 Half/BF16 为 8 的倍数）。
 - 输入张量之间的 `num_tokens`, `num_heads`, `head_size` 维度必须一致。
 - 数据类型需支持 `torch.float32`, `torch.float16`, `torch.bfloat16`。
@@ -1831,7 +1984,7 @@ print("执行成功。")
 print(f"Output Mean: {output.mean().item():.4f}")
 print(f"Output LSE Mean: {output_lse.mean().item():.4f}")
 ```
-## 36. convert_vertical_slash_indexes
+## 37. convert_vertical_slash_indexes
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1962,7 +2115,7 @@ print("执行成功。")
 print(f"Block Count Mean: {block_count.float().mean().item():.4f}")
 print(f"Column Count Mean: {column_count.float().mean().item():.4f}")
 ```
-## 37. convert_vertical_slash_indexes_mergehead
+## 38. convert_vertical_slash_indexes_mergehead
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -2096,7 +2249,7 @@ print("执行成功。")
 print(f"Block Count Max: {block_count.max().item()}")
 print(f"Column Count Max: {column_count.max().item()}")
 ```
-## 38. silu_and_mul
+## 39. silu_and_mul
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -2180,7 +2333,7 @@ x, y = input_tensor.chunk(2, dim=-1)
 expected = torch.nn.functional.silu(x) * y
 print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ```
-## 39. silu_and_mul_quant
+## 40. silu_and_mul_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -2265,99 +2418,4 @@ if torch.cuda.is_available():
 print("执行成功。")
 # 由于 output 是 FP8，打印数值可能需要转换回 float 查看近似值
 print(f"Output Mean (cast to float): {output.float().mean().item():.4f}")
-```
-## 40. mul_and_silu
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```C++
-def mul_and_silu(
-    out: torch.Tensor,
-    input: torch.Tensor
-) -> None:
-    pass
-```
-### 功能描述
-mul_and_silu 算子实现了一种融合的激活与门控机制。该算子是 vLLM 中用于高效执行前馈神经网络（FFN）或多层感知机（MLP）中间层计算的 CUDA 内核。
-此实现通过将输入张量在最后一个维度上一分为二，对后半部分应用 SiLU 激活函数，然后与前半部分进行逐元素乘法。这种操作通常用于门控线性单元（Gated Linear Units）的变体计算中，通过融合操作减少内存访问次数（Kernel Fusion），从而显著提升计算吞吐量。
-- 计算公式：
-    输入张量 input 被视为两个逻辑部分 $x$ 和 $y$ ，沿最后一个维度分割：
-
-$$
-    \text{input} = [x, y]
-$$
-
-    其中：
-- $x \in \mathbb{R}^{\dots \times D}$ 是输入的前半部分
-- $y \in \mathbb{R}^{\dots \times D}$ 是输入的后半部分
-- $D$ 是输出维度 (`d`)，输入维度为 $2D$
-    输出计算如下：
-
-$$
-    \text{out} = x \odot \text{SiLU}(y)
-$$
-
-    SiLU（Sigmoid Linear Unit）激活函数定义为：
-
-$$
-    \text{SiLU}(z) = \frac{z}{1 + e^{-z}}
-$$
-
-**主要功能包括：**
-- 高效的逐元素融合计算，避免了多次显存读写。
-- 原生支持 `mul_and_silu` 逻辑，即对输入的后半部分进行激活，与前半部分相乘（注意这与 `silu_and_mul` 的激活顺序相反）。
-- 自动处理向量化加载（Vectorized Loads），优化内存带宽利用率。
-- 支持多种浮点数据类型（FP16, BF16, FP32）。
-### 参数说明
-- **out** (torch.Tensor, 出参): 输出张量，形状为 `[..., d]`，存储计算结果
-- **input** (torch.Tensor, 入参): 输入张量，形状为 `[..., 2 * d]`，包含拼接在一起的门控分量和值分量
-### 返回值
-无返回值，计算结果直接写入输出张量 out 中
-### 约束与调用
-- 所有输入张量必须位于 CUDA 设备上
-- `input` 张量的最后一个维度必须是偶数
-- `out` 张量的最后一个维度必须是 `input` 张量最后一个维度的一半
-- `input` 和 `out` 的其他维度（Batch size, Token num 等）必须完全一致
-- 内存布局要求：输入张量建议是连续存储的，以获得最佳性能
-### 调用示例
-```Python
-import torch
-import mcoplib._C
-# 配置参数
-SEED = 0
-DEVICE = "cuda"
-DTYPE = torch.float16
-# 维度设置
-NUM_TOKENS = 128
-HIDDEN_SIZE = 4096  # d
-INPUT_SIZE = HIDDEN_SIZE * 2  # 2 * d
-# 初始化环境
-torch.manual_seed(SEED)
-torch.set_default_device(DEVICE)
-# ================= 数据准备 =================
-# 1. 创建 Tensor
-# input 包含 [gate, value] 或 [x, y]，维度为 [..., 2*d]
-input_tensor = torch.randn(NUM_TOKENS, INPUT_SIZE, dtype=DTYPE)
-# out 维度为 [..., d]
-output_tensor = torch.empty(NUM_TOKENS, HIDDEN_SIZE, dtype=DTYPE)
-# ================= 算子执行 =================
-print(f"Running mul_and_silu...")
-print(f"Input: {input_tensor.shape}, Output: {output_tensor.shape}")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 调用底层算子
-torch.ops._C.mul_and_silu(
-    output_tensor,
-    input_tensor
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-print("执行成功。")
-# 简单验证计算逻辑
-d = HIDDEN_SIZE
-x = input_tensor[..., :d].float()
-y = input_tensor[..., d:].float()
-expected = x * (y / (1.0 + torch.exp(-y)))
-diff = (output_tensor.float() - expected).abs().max()
-print(f"Max Difference: {diff.item():.6f}")
 ```
