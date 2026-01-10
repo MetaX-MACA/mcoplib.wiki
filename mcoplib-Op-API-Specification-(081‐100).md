@@ -1,4 +1,132 @@
-## 81. cp_gather_cache
+## 81. gather_and_maybe_dequant_cache
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```Python
+def gather_and_maybe_dequant_cache(
+    src_cache: torch.Tensor,
+    dst: torch.Tensor,
+    block_table: torch.Tensor,
+    cu_seq_lens: torch.Tensor,
+    batch_size: int,
+    kv_cache_dtype: str,
+    scale: torch.Tensor,
+    seq_starts: Optional[torch.Tensor] = None
+) -> None:
+    pass
+```
+### 功能描述
+`gather_and_maybe_dequant_cache` 算子用于将分散在不同物理显存块（Paged Block）中的 KV Cache 数据聚合（Gather）到连续的显存空间中。在聚合过程中，它支持根据配置将低精度（如 FP8）的缓存数据反量化为高精度（如 FP16/BF16/Float32）数据。
+该算子通常用于大语言模型推理的 Decoding 阶段，将非连续的 Paged KV Cache 重组为连续的 Tensor，以便于后续注意力层（Attention Layer）的高效计算。
+核心逻辑：
+假设当前处理第 $i$ 个序列（Sequence）的第 $j$ 个 Token。
+设 $L$ 为块大小（block_size）， $\gamma$ 为量化缩放因子（scale）。
+1. 目标位置映射：
+    根据累积序列长度 cu_seq_lens，计算该 Token 在目标张量 dst 中的全局线性索引 $pos$ ：
+
+$$
+    pos = \text{cu\\_seq\\_lens}[i] + j
+$$
+
+2. 源物理地址计算：
+    根据 block_table 查找该 Token 所在的物理块 ID ($B_{id}$) 和块内偏移 ($B_{off}$)：
+
+$$
+    B_{id} = \text{block\\_table}[i][\lfloor j / L \rfloor]
+$$
+
+
+
+$$
+    B_{off} = j \pmod L
+$$
+
+3. 数据搬运与反量化：
+    读取源数据并根据 kv_cache_dtype 进行反量化（若需要），写入目标位置：
+
+$$
+    \text{dst}[pos] = \text{Dequant}(\text{src\\_cache}[B_{id}][B_{off}], \gamma)
+$$
+
+**主要功能包括：**
+- Paged Gather：解析 Block Table，将离散显存映射为连续逻辑视图。
+- Online Dequantization：支持 "auto", "fp8", "fp8_e4m3" 模式，在搬运时完成数据类型转换。
+- Layout Agnostic：通过 stride 机制支持 `[num_blocks, block_size, num_heads, head_size]` 等多种内存布局。
+### 参数说明
+- **src_cache** (torch.Tensor, 入参): 源 KV Cache 张量，形状通常为 `[num_blocks, block_size, num_kv_heads, head_size]`。包含所有分散的物理块数据。
+- **dst** (torch.Tensor, 出参): 目标 KV Cache 张量，形状为 `[total_tokens, num_kv_heads, head_size]`。用于存储聚合后的连续数据。
+- **block_table** (torch.Tensor, 入参): 块索引映射表，形状为 `[batch_size, max_blocks_per_seq]`，类型必须为 `int32`。记录了逻辑序列块到物理显存块的映射。
+- **cu_seq_lens** (torch.Tensor, 入参): 累积序列长度张量，形状为 `[batch_size + 1]`，类型必须为 `int32`。`cu_seq_lens[i]` 表示第 $i$ 个序列在 `dst` 中的起始 Offset。
+- **batch_size** (int, 入参): 批次大小，用于计算 Kernel 的 Grid 维度。
+- **kv_cache_dtype** (str, 入参): 指定 KV Cache 的原始存储数据类型。
+- `"auto"`: 根据 Tensor 类型自动决定。
+- `"fp8"` / `"fp8_e4m3"`: 强制视为 FP8 E4M3 类型进行处理。
+- **scale** (torch.Tensor, 入参): 反量化缩放因子。通常为标量，用于将量化数据恢复为高精度数据（`dst = src * scale`）。
+- **seq_starts** (Optional[torch.Tensor], 入参): 可选参数，类型为 `int32`。若提供，表示每个序列在逻辑视图中的起始偏移量（单位为 Token 数），通常用于处理 Sliding Window 或被截断的序列。若不使用，需传入 `None`。
+### 返回值
+无返回值。计算结果直接写入 `dst` 张量。
+### 约束与调用
+- 数据类型：`block_table`, `cu_seq_lens`, `seq_starts` 必须为 `torch.int32`。
+- 设备一致性：所有输入 Tensor 必须位于同一个 CUDA 设备上。
+- 形状匹配：`dst` 的第一维（Token 总数）必须匹配 `cu_seq_lens` 计算出的总长度。`src_cache` 的块容量必须足以覆盖 `block_table` 中的索引。
+- 参数传递：若不使用 `seq_starts`，务必显式传递 `None`，以匹配底层 C++ 签名 `std::optional`。
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# ================= 配置参数 =================
+BATCH_SIZE = 2
+NUM_BLOCKS = 32
+BLOCK_SIZE = 16
+NUM_KV_HEADS = 8
+HEAD_SIZE = 128
+DEVICE = "cuda"
+DTYPE = torch.float16
+# 初始化环境
+torch.manual_seed(42)
+torch.set_default_device(DEVICE)
+# ================= 数据准备 =================
+# 1. 构造源 Paged KV Cache
+# 形状: [NUM_BLOCKS, BLOCK_SIZE, NUM_KV_HEADS, HEAD_SIZE]
+src_cache = torch.randn((NUM_BLOCKS, BLOCK_SIZE, NUM_KV_HEADS, HEAD_SIZE), dtype=DTYPE)
+# 2. 构造 Block Table (Int32)
+# 假设每个序列使用 2 个 Block
+# Seq 0 -> Block [0, 1], Seq 1 -> Block [2, 3]
+block_table = torch.zeros((BATCH_SIZE, 4), dtype=torch.int32)
+block_table[0, :2] = torch.tensor([0, 1], dtype=torch.int32)
+block_table[1, :2] = torch.tensor([2, 3], dtype=torch.int32)
+# 3. 构造累积序列长度 cu_seq_lens (Int32)
+# Seq 0 长度 20, Seq 1 长度 20 -> 总 Token 数 40
+cu_seq_lens = torch.tensor([0, 20, 40], dtype=torch.int32)
+# 4. 构造目标连续 Tensor
+total_tokens = 40
+dst = torch.zeros((total_tokens, NUM_KV_HEADS, HEAD_SIZE), dtype=DTYPE)
+# 5. 准备其他参数
+scale = torch.tensor([1.0], dtype=torch.float32) # 缩放因子
+kv_type = "auto" # 自动推断类型
+# ================= 算子执行 =================
+print("Running gather_and_maybe_dequant_cache...")
+# 假设算子已注册在 torch.ops._C_cache_ops 命名空间下
+torch.ops._C_cache_ops.gather_and_maybe_dequant_cache(
+    src_cache,
+    dst,
+    block_table,
+    cu_seq_lens,
+    BATCH_SIZE,
+    kv_type,
+    scale,
+    None  # seq_starts 为空时必须传 None
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print(">>> 算子执行完毕 <<<")
+# ================= 结果验证 (部分) =================
+# 验证 Seq 0 的第 0 个 Token (位于 Block 0 的 offset 0)
+# Src: Block 0, offset 0 -> Dst: index 0
+diff = (dst[0] - src_cache[0, 0]).abs().sum().item()
+print(f"Token 0 Difference: {diff:.6f}")
+```
+## 82. cp_gather_cache
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -123,7 +251,7 @@ if diff < 1e-3:
 else:
     print(f"验证失败：差异为 {diff}")
 ```
-## 82. indexer_k_cache
+## 83. indexer_k_cache
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -211,7 +339,407 @@ diff = (kv_cache[1][0] - k[2]).abs().sum()
 print("执行成功。")
 print(f"Diff (Token 2 -> Cache[1][0]): {diff.item()}")
 ```
-## 83. topk_softmax
+## 84. top_k_per_row
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def top_k_per_row(
+    logits: torch.Tensor,
+    rowStarts: torch.Tensor,
+    rowEnds: torch.Tensor,
+    indices: torch.Tensor,
+    numRows: int,
+    stride0: int,
+    stride1: int
+) -> None
+```
+### 功能描述
+top_k_per_row 是面向大语言模型计算流程的算子，用于对 logits 张量按行提取 top k 对应的索引：结合`rowStarts`与`rowEnds`限定每行的有效数据范围，针对 logits 的每一行计算 top k 结果，并将对应的索引写入`indices`张量，支撑模型中 token 候选集的选择等场景。
+- 计算公式：
+当前版本中，top_k_per_row 算子用于对每一行指定区间内的 logits 值，筛选出 top-k 的元素并记录其对应的索引。
+对于第 $r$ 行（ $0 \leq r < \text{numRows}$ ），设该行在 $\text{logits}$ 中的区间为 $[\text{start}_r, \text{end}_r]$ （其中 $\text{start}_r = \text{rowStarts}[r]$ ， $\text{end}_r = \text{rowEnds}[r]$ ），则：
+
+$$
+\text{indices}[r, i] = \arg\max_{\substack{x \in [\text{start}_r, \text{end}_r) \\ x \notin \{ \text{indices}[r, 0], ..., \text{indices}[r, i-1] \}}} \text{logits}[x]
+$$
+
+其中 $i$ 为 top-k 的位次索引，满足 $0 \leq i < k$ （ $k$ 为预设的 top-k 数量）。
+- $\text{logits}$ ：输入张量，存储待筛选的 logits 数值，其布局由 $\text{stride0}$ 、 $\text{stride1}$ 适配
+- $\text{rowStarts}$ ：输入张量，形状为 $(\text{numRows})$ ， $\text{rowStarts}[r]$ 表示第 $r$ 行在 $\text{logits}$ 中的起始位置
+- $\text{rowEnds}$ ：输入张量，形状为 $(\text{numRows})$ ， $\text{rowEnds}[r]$ 表示第 $r$ 行在 $\text{logits}$ 中的结束位置（开区间）
+- $\text{indices}$ ：输出张量，形状为 $(\text{numRows}, k)$ ， $\text{indices}[r, i]$ 存储第 $r$ 行第 $i$ 大 logits 对应的索引
+- $\text{numRows}$ ：标量，代表待处理的行数
+- $\text{stride0}$ 、 $\text{stride1}$ ：标量， $\text{logits}$ 张量的存储步幅，用于定位元素的实际位置
+- $r$ ：行索引，满足 $0 \leq r < \text{numRows}$
+- $i$ ：top-k 的位次索引，满足 $0 \leq i < k$
+- $\arg\max$ ：取最大值对应的索引，且需排除已选入 top-k 的索引
+### 参数说明
+- **logits** (torch.Tensor, 入参): 待计算的 logits 张量，存储各位置的概率输出数据，其内存布局需与`stride0`、`stride1`匹配
+- **rowStarts** (torch.Tensor, 入参): 每行有效数据的起始位置张量，形状为`[numRows]`，标识 logits 中每一行的计算起始边界
+- **rowEnds** (torch.Tensor, 入参): 每行有效数据的结束位置张量，形状为`[numRows]`，标识 logits 中每一行的计算结束边界
+- **indices** (torch.Tensor, 出参): 输出张量，用于存储每行 top k 对应的索引结果，形状需匹配`numRows`与 top k 的数量要求
+- **numRows** (int, 入参): logits 张量的行数，即待计算 top k 的行数量
+- **stride0** (int, 入参): logits 张量的第一维度步幅，用于匹配其内存布局
+- **stride1** (int, 入参): logits 张量的第二维度步幅，用于匹配其内存布局
+### 返回值
+算子无返回值，top k 对应的索引结果直接写入`indices`张量中
+### 约束与调用
+- 所有张量必须部署在 Metax 系列对应的加速计算设备上
+- `logits`的行数必须与`numRows`的取值一致，且其内存布局需与`stride0`、`stride1`匹配
+- `rowStarts`与`rowEnds`的元素数量需等于`numRows`，且每行的`rowStarts[i] < rowEnds[i]`需成立
+- `indices`的形状需满足：行数等于`numRows`、列数等于 top k 的数量（需与算子内部 top k 配置匹配）
+- 支持的数据类型：logits 需为浮点类类型（如 float16（at::ScalarType::Half）、bfloat16（at::ScalarType::BFloat16））
+- `rowStarts`与`rowEnds`的取值需在 logits 对应维度的有效范围内
+### 调用示例
+```python
+import torch
+import mcoplib._C
+# 配置参数
+DEVICE = "cuda"
+NUM_ROWS = 4        # 对应 C++ 中的 numRows
+VOCAB_SIZE = 32000  # 词表大小（每行的长度）
+TOPK = 2048         # 算子硬编码的 kTopK 值
+# 初始化环境
+torch.set_default_device(DEVICE)
+# 1. 准备输入数据
+# logits: [numRows, vocab_size]
+logits = torch.randn(NUM_ROWS, VOCAB_SIZE, dtype=torch.float32)
+# rowStarts / rowEnds: 每一行在当前批次中的起始和结束位置
+row_starts = torch.zeros(NUM_ROWS, dtype=torch.int32)
+row_ends = torch.full((NUM_ROWS,), VOCAB_SIZE, dtype=torch.int32)
+# 2. 准备输出数据
+indices = torch.empty((NUM_ROWS, TOPK), dtype=torch.int32)
+# 3. 提取步长 (Strides)
+stride0 = logits.stride(0)
+stride1 = logits.stride(1)
+# 4. 算子执行
+print(f"Running top_k_per_row with NUM_ROWS={NUM_ROWS}...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用算子 (对应截图中的 top_k_per_row 签名)
+torch.ops._C.top_k_per_row(
+    logits,
+    row_starts,
+    row_ends,
+    indices,
+    NUM_ROWS,
+    stride0,
+    stride1
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 5. 打印输出结果
+print("执行成功。")
+print(f"Input Logits Shape: {logits.shape}")
+print(f"Output Indices Shape: {indices.shape} (Expect: [{NUM_ROWS}, {TOPK}])")
+```
+## 85. top_k_per_row_decode
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def top_k_per_row_decode(
+    logits: torch.Tensor,
+    next_n: int,
+    seq_lens: torch.Tensor,
+    indices: torch.Tensor,
+    numRows: int,
+    stride0: int,
+    stride1: int
+) -> None
+```
+### 功能描述
+top_k_per_row_decode 是面向大语言模型解码阶段的算子，用于对 logits 张量按行提取 top k 对应的索引：结合解码相关的 next_n 参数与序列长度张量 seq_lens，针对 logits 的每一行（对应解码过程中各位置的概率输出）计算 top k 结果，将索引写入 indices 张量，支撑解码阶段的候选 token 选择流程。
+- 计算公式：
+当前版本中，top_k_per_row_decode 算子用于解码阶段，对每个序列对应的 logits 子区间，筛选出 top-k 的元素并记录其对应的索引。
+对于第 $r$ 个序列（行索引， $0 \leq r < \text{numRows}$ ），设其在 $\text{logits}$ 中的目标区间为 $[\text{start}_r, \text{start}_r + \text{next\\_n}]$ （其中 $\text{start}_r = \text{seq\\_lens}[r]$ ），则：
+
+$$
+\text{indices}[r, i] = \arg\max_{\substack{x \in [\text{start}_r, \text{start}_r + \text{next\\_n}) \\ x \notin \{ \text{indices}[r, 0], ..., \text{indices}[r, i-1] \}}} \text{logits}[x]
+$$
+
+其中 $i$ 为 top-k 的位次索引，满足 $0 \leq i < k$ （ $k$ 为预设的 top-k 筛选数量）。
+- $\text{logits}$ ：输入张量，存储待筛选的 logits 数值，其元素实际位置由 $\text{stride0}$ 、 $\text{stride1}$ 适配
+- $\text{next\\_n}$ ：标量，每个序列对应的 logits 子区间的长度
+- $\text{seq\\_lens}$ ：输入张量，形状为 $(\text{numRows})$ ， $\text{seq\\_lens}[r]$ 表示第 $r$ 个序列在 $\text{logits}$ 中的起始位置
+- $\text{indices}$ ：输出张量，形状为 $(\text{numRows}, k)$ ， $\text{indices}[r, i]$ 存储第 $r$ 个序列第 $i$ 大 logits 对应的索引
+- $\text{numRows}$ ：标量，代表待处理的序列（行）总数
+- $\text{stride0}$ 、 $\text{stride1}$ ：标量， $\text{logits}$ 张量的存储步幅，用于定位元素的实际存储位置
+- $r$ ：序列（行）索引，满足 $0 \leq r < \text{numRows}$
+- $i$ ：top-k 的位次索引，满足 $0 \leq i < k$
+- $\arg\max$ ：取最大值对应的索引，且需排除已选入 top-k 的索引
+### 参数说明
+- **logits** (torch.Tensor, 入参): 待计算的 logits 张量，存储各位置的概率输出数据，需与 numRows、stride0/stride1 匹配内存布局
+- **next_n** (int, 入参): 解码阶段的步长控制参数，用于限定解码相关的计算范围
+- **seq_lens** (torch.Tensor, 入参): 序列长度张量，标识每个样本的有效序列长度，支撑解码过程的长度边界判断
+- **indices** (torch.Tensor, 出参): 输出张量，用于存储每行 top k 对应的索引结果，形状需匹配 numRows 与 top k 的数量要求
+- **numRows** (int, 入参): logits 张量的行数，即待计算 top k 的行数量
+- **stride0** (int, 入参): logits 张量的第一维度步幅，用于匹配其内存布局
+- **stride1** (int, 入参): logits 张量的第二维度步幅，用于匹配其内存布局
+### 返回值
+算子无返回值，top k 对应的索引结果直接写入`indices`张量中
+### 约束与调用
+- 所有张量必须部署在 Metax 系列对应的加速计算设备上
+- `logits`的行数必须与`numRows`的取值一致，且其内存布局需与`stride0`、`stride1`匹配
+- `seq_lens`的元素数量需与解码阶段的样本数量（batch size）对应
+- `indices`的形状需满足：行数等于`numRows`、列数等于 top k 的数量（需与算子内部 top k 配置匹配）
+- 支持的数据类型：logits 需为浮点类类型（如 float16（at::ScalarType::Half）、bfloat16（at::ScalarType::BFloat16））
+- `next_n`的取值需为正整数，且不超过解码阶段的有效计算范围
+### 调用示例
+```python
+import torch
+import mcoplib._C
+# --- 配置参数 ---
+DEVICE = "cuda"
+NUM_ROWS = 4        # 批次大小 (Batch Size)
+VOCAB_SIZE = 32000  # 词表大小
+NEXT_N = 50         # 对应 C++ 签名的 next_n，即解码时每行取前多少个结果
+torch.set_default_device(DEVICE)
+# 1. 准备输入数据
+logits = torch.randn(NUM_ROWS, VOCAB_SIZE, dtype=torch.float32)
+seq_lens = torch.tensor([10, 20, 30, 40], dtype=torch.int32)
+# 2. 准备输出数据
+indices = torch.empty((NUM_ROWS, NEXT_N), dtype=torch.int32)
+# 3. 提取步长 (Strides)
+stride0 = logits.stride(0)
+stride1 = logits.stride(1)
+# 4. 算子执行
+print(f"Running top_k_per_row_decode with NUM_ROWS={NUM_ROWS}, NEXT_N={NEXT_N}...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用算子
+torch.ops._C.top_k_per_row_decode(
+    logits,      # const torch::Tensor& logits
+    NEXT_N,      # int64_t next_n
+    seq_lens,    # const torch::Tensor& seq_lens
+    indices,     # torch::Tensor& indices
+    NUM_ROWS,    # int64_t numRows
+    stride0,     # int64_t stride0
+    stride1      # int64_t stride1
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 5. 打印输出结果
+print("执行成功。")
+print("-" * 30)
+print(f"Input Logits Shape:   {logits.shape}")
+print(f"Input Seq Lens:       {seq_lens.tolist()}")
+print(f"Output Indices Shape: {indices.shape} (Expect: [{NUM_ROWS}, {NEXT_N}])")
+# 简单验证一下输出是否由 tensor 填充
+print(f"Sample Output (Row 0, first 10 indices): {indices[0, :10].tolist()}")
+```
+## 86. cp_gather_indexer_k_cache
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def cp_gather_indexer_k_cache(
+    kv_cache: torch.Tensor,
+    dst_k: torch.Tensor,
+    block_table: torch.Tensor,
+    cu_seq_lens: torch.Tensor
+) -> None
+```
+### 功能描述
+cp_gather_indexer_k_cache 算子是用于收集量化 K 缓存的提取函数，主要服务于大语言模型的推理流程：从 KV 缓存中针对性地读取量化后的 K 部分数据，实现缓存数据的高效提取，支撑模型推理过程中的 K 缓存调用。
+- 计算公式：
+当前版本中，cp_gather_indexer_k_cache 算子用于从 K 缓存中，结合块表与序列长度信息，收集对应位置的 K 数据，生成目标 K 张量。
+
+$$
+\text{dst\\_k}[t, :] = \text{kv\\_cache}[\text{block\\_idx}, \text{block\\_inner\\_pos}, :\text{head\\_dim}]
+$$
+
+其中，对于任意 token 全局索引 $t$ （ $0 \leq t < \text{num\\_tokens}$ ），需通过以下步骤确定索引：
+1. 确定 token 所属 batch 索引： $\text{batch\\_idx}$ 满足 $\text{seq\\_lens}[\text{batch\\_idx}] \leq t < \text{seq\\_lens}[\text{batch\\_idx} + 1]$
+2. 计算 batch 内局部偏移： $\text{batch\\_token\\_offset} = t - \text{seq\\_lens}[\text{batch\\_idx}]$
+3. 定位缓存块索引： $\text{block\\_idx} = \text{block\\_table}[\text{batch\\_idx}, \text{batch\\_token\\_offset} // \text{block\\_size}]$
+4. 定位块内 token 位置： $\text{block\\_inner\\_pos} = \text{batch\\_token\\_offset} \% \text{block\\_size}$
+参数说明：
+- $\text{kv\\_cache}$ ：输入张量，形状记为 $(\text{num\\_blocks}, \text{block\\_size}, \text{cache\\_stride})$ ，存储 K 缓存数据
+- $\text{dst\\_k}$ ：输出张量，形状为 $(\text{num\\_tokens}, \text{head\\_dim})$ ，存储收集到的 K 数据
+- $\text{block\\_table}$ ：输入张量，形状为 $(\text{batch\\_size}, \text{num\\_blocks})$ ，记录每个 batch 对应的缓存块索引映射
+- $\text{seq\\_lens}$ ：输入张量，形状为 $(\text{batch\\_size} + 1)$ ，标记各 batch 的 token 起始/结束位置（ $\text{seq\\_lens}[0] = 0$ ， $\text{seq\\_lens}[\text{batch\\_size}] = \text{num\\_tokens}$ ）
+- $t$ ：token 全局索引，满足 $0 \leq t < \text{num\\_tokens}$
+- $\text{block\\_size}$ ：缓存块的 token 容量，为标量正整数
+- $\text{head\\_dim}$ ：注意力头的维度，为标量正整数，用于截取 $\text{kv\\_cache}$ 的对应维度区间
+### 参数说明
+- **kv_cache** (torch.Tensor, 入参): 量化的 KV 缓存张量，存储待提取的 K 缓存数据，形状为 `[num_blocks, block_size, cache_stride]`
+- **dst_k** (torch.Tensor, 出参): 输出张量，用于存储收集后的 K 缓存数据，形状为 `[num_tokens, head_dim]`
+- **block_table** (torch.Tensor, 入参): 块索引表张量，用于定位 KV 缓存中的目标块，形状为 `[batch_size, num_blocks]`
+- **cu_seq_lens** (torch.Tensor, 入参): 序列长度累积张量，标识每个 batch 的序列长度边界，形状为 `[batch_size + 1]`
+### 返回值
+算子无返回值，收集后的 K 缓存数据直接写入`dst_k`张量中
+### 约束与调用
+- 所有张量必须部署在 Metax 系列对应的加速计算设备上
+- `kv_cache`的`num_blocks`维度大小需与`block_table`的`num_blocks`维度大小一致
+- `cu_seq_lens`的长度必须等于`block_table`的`batch_size` + 1
+- 支持的数据类型：需匹配量化 K 缓存对应的类型（如量化整数类型、压缩浮点类型等）
+- `dst_k`的形状需与实际待收集的 token 数量、头维度要求一致（即`[num_tokens, head_dim]`需满足推理流程的数据维度约束）
+### 调用示例
+```python
+import torch
+import mcoplib._C 
+# --- 配置参数 ---
+DEVICE = "cuda"
+BATCH_SIZE = 2        
+HEAD_DIM = 64        
+BLOCK_SIZE = 16        
+NUM_PHYSICAL_BLOCKS = 100 
+CACHE_STRIDE = HEAD_DIM 
+torch.set_default_device(DEVICE)
+torch.manual_seed(0) 
+# 1. 准备输入数据
+# 1.1 构造序列长度信息
+seq_lens_list = [10, 20]
+total_tokens = sum(seq_lens_list)
+# cu_seq_lens: [0, 10, 30] -> Shape: [batch_size + 1]
+cu_seq_lens = torch.tensor([0, 10, 30], dtype=torch.int32)
+# 1.2 构造 Block Table (逻辑块 -> 物理块 ID 的映射)
+max_blocks = 2
+block_table = torch.full((BATCH_SIZE, max_blocks), -1, dtype=torch.int32)
+block_table[0, 0] = 7
+block_table[1, 0] = 3
+block_table[1, 1] = 5
+# 1.3 构造物理 KV Cache (Source)
+# Shape: [num_blocks, block_size, cache_stride]
+# 这里用 float16 模拟半精度缓存，如果是量化缓存(int8/fp8)请修改 dtype
+kv_cache = torch.randn(NUM_PHYSICAL_BLOCKS, BLOCK_SIZE, CACHE_STRIDE, dtype=torch.float16)
+# 2. 准备输出数据 (Destination)
+dst_k = torch.empty((total_tokens, HEAD_DIM), dtype=torch.float16)
+# 3. 算子执行
+print(f"Running cp_gather_indexer_k_cache...")
+print(f"  Batch Size: {BATCH_SIZE}, Total Tokens: {total_tokens}")
+print(f"  KV Cache Shape: {kv_cache.shape}")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用算子
+torch.ops._C_cache_ops.cp_gather_indexer_k_cache(
+    kv_cache,      # const torch::Tensor& kv_cache
+    dst_k,         # torch::Tensor& dst_k (输出)
+    block_table,   # const torch::Tensor& block_table
+    cu_seq_lens    # const torch::Tensor& cu_seq_lens
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 4. 打印输出结果与验证
+print("执行成功。")
+print("-" * 30)
+print(f"Dst K Shape: {dst_k.shape} (Expect: [{total_tokens}, {HEAD_DIM}])")
+```
+## 87. cp_gather_indexer_k_quant_cache
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def cp_gather_indexer_k_quant_cache(
+    kv_cache: torch.Tensor,
+    dst_k: torch.Tensor,
+    dst_scale: torch.Tensor,
+    block_table: torch.Tensor,
+    cu_seq_lens: torch.Tensor
+) -> void
+```
+### 功能描述
+cp_gather_indexer_k_quant_cache 是面向 GPU 优化的量化 K 缓存提取算子，用于从分块存储的量化 KV 缓存中，收集对应 token 的 K 数据及配套缩放因子，减少显存冗余读写开销，常用于大语言模型的推理流程（需配合量化 KV 缓存的存储格式使用）。
+- 计算公式：
+当前版本中，cp_gather_indexer_k_quant_cache 算子用于从量化的 K 缓存中，结合块表与序列长度信息，收集对应位置的量化数据，生成目标 K 张量及配套缩放因子张量。
+对于任意 token 全局索引 $t$ （ $0 \leq t < \text{num\\_tokens}$ ）：
+1. 确定 token 所属 batch 索引 $\text{batch\\_idx}$ ，满足 $\text{seq\\_lens}[\text{batch\\_idx}] \leq t < \text{seq\\_lens}[\text{batch\\_idx} + 1]$
+2. 计算 token 在所属 batch 内的局部偏移： $\text{batch\\_token\\_offset} = t - \text{seq\\_lens}[\text{batch\\_idx}]$
+3. 定位缓存块索引： $\text{block\\_idx} = \text{block\\_table}[\text{batch\\_idx}, \text{batch\\_token\\_offset} // \text{block\\_size}]$
+4. 定位块内 token 位置： $\text{block\\_inner\\_pos} = \text{batch\\_token\\_offset} \% \text{block\\_size}$
+5. 收集量化数据与缩放因子：
+
+$$
+\text{dst\\_k}[t, :] = \text{kv\\_cache}[\text{block\\_idx}, \text{block\\_inner\\_pos}, :\text{head\\_dim / quant\\_block\\_size * 4}]
+$$
+
+
+
+$$
+\text{dst\\_scale}[t, :, :] = \text{kv\\_cache}[\text{block\\_idx}, \text{block\\_inner\\_pos}, \text{head\\_dim / quant\\_block\\_size * 4}:]
+$$
+
+其中：
+- $\text{kv\\_cache}$ ：输入张量，形状为 $(\text{num\\_blocks}, \text{block\\_size}, \text{cache\\_stride})$ ，存储量化后的 K 缓存（包含量化值与对应缩放因子）
+- $\text{dst\\_k}$ ：输出张量，形状为 $(\text{num\\_tokens}, \text{head\\_dim / quant\\_block\\_size * 4})$ ，存储收集到的量化 K 数据
+- $\text{dst\\_scale}$ ：输出张量，形状为 $(\text{num\\_tokens}, \text{heads}, \text{dim / quant\\_block\\_size})$ ，存储与量化 K 数据匹配的缩放因子
+- $\text{block\\_table}$ ：输入张量，形状为 $(\text{batch\\_size}, \text{num\\_blocks})$ ，记录每个 batch 对应的缓存块索引映射
+- $\text{seq\\_lens}$ ：输入张量，形状为 $(\text{batch\\_size} + 1)$ ，标记各 batch 的 token 起始/结束位置（ $\text{seq\\_lens}[0]=0$ ， $\text{seq\\_lens}[\text{batch\\_size}]=\text{num\\_tokens}$ ）
+- $t$ ：token 全局索引，满足 $0 \leq t < \text{num\\_tokens}$
+- $\text{batch\\_idx}$ ：token 所属 batch 的索引，满足 $0 \leq \text{batch\\_idx} < \text{batch\\_size}$
+- $\text{block\\_size}$ ：缓存块的 token 容量，为标量正整数
+- $\text{head\\_dim}$ ：注意力头的维度， $\text{quant\\_block\\_size}$ 为量化块尺寸，二者共同划分 $\text{kv\\_cache}$ 的维度区间
+### 参数说明
+- **kv_cache** (torch.Tensor, 入参): 量化后的 KV 缓存张量，形状为 `[num_blocks, block_size, cache_stride]`，存储分块形式的量化 K 缓存数据
+- **dst_k** (torch.Tensor, 出参): 输出的 K 数据张量，形状为 `[num_tokens, head_dim]`，用于存储收集后的 K 数据
+- **dst_scale** (torch.Tensor, 出参): 输出的量化缩放因子张量，形状为 `[num_tokens, head_dim / quant_block_size * 4]`，用于存储量化 K 对应的缩放信息
+- **block_table** (torch.Tensor, 入参): 分块索引表张量，形状为 `[batch_size, num_blocks]`，记录各批次对应的缓存分块索引
+- **cu_seq_lens** (torch.Tensor, 入参): 序列长度累积张量，形状为 `[batch_size + 1]`，记录各批次序列长度的累积信息
+### 返回值
+无返回值，收集后的 K 数据与缩放因子直接存储在 `dst_k`、`dst_scale` 出参张量中
+### 约束与调用
+- 所有张量必须位于 CUDA 设备上
+- 各张量的维度需严格匹配（如 `num_tokens` 需与序列长度、分块信息保持一致）
+- 需配合预设量化规则使用：`quant_block_size` 需为 `head_dim` 的约数
+- 数据类型约束：`kv_cache`/`dst_k` 为低精度量化类型（如 int4/int8），`dst_scale` 为浮点类型（如 float32），`block_table`/`cu_seq_lens` 为 int64（torch.int64）
+### 调用示例
+```python
+import torch
+import mcoplib._C 
+# --- 配置参数 ---
+DEVICE = "cuda"
+BATCH_SIZE = 2          # 批次大小
+HEAD_DIM = 64           # 注意力头维度
+BLOCK_SIZE = 16         # 每个 Block 包含的 Token 数
+NUM_PHYSICAL_BLOCKS = 100 
+CACHE_STRIDE = HEAD_DIM # Cache Stride
+QUANT_BLOCK_SIZE = 32   
+torch.set_default_device(DEVICE)
+torch.manual_seed(0) 
+# 1. 准备输入数据
+seq_lens_list = [10, 20]
+total_tokens = sum(seq_lens_list)
+cu_seq_lens = torch.tensor([0, 10, 30], dtype=torch.int32)
+# 1.2 构造 Block Table
+max_blocks = 2
+block_table = torch.full((BATCH_SIZE, max_blocks), -1, dtype=torch.int32)
+block_table[0, 0] = 7
+block_table[1, 0] = 3
+block_table[1, 1] = 5
+# 1.3 构造物理 KV Cache (Source) - 量化版
+kv_cache = torch.randint(-127, 127, (NUM_PHYSICAL_BLOCKS, BLOCK_SIZE, CACHE_STRIDE), dtype=torch.int8)
+# 2. 准备输出数据 (Destination)
+dst_k = torch.empty((total_tokens, HEAD_DIM), dtype=torch.int8)
+# 2.2 dst_scale (量化缩放因子)
+scale_dim_bytes = (HEAD_DIM // QUANT_BLOCK_SIZE) * 4
+dst_scale = torch.empty((total_tokens, scale_dim_bytes), dtype=torch.uint8)
+# 3. 算子执行
+print(f"Running cp_gather_indexer_k_quant_cache...")
+print(f"  Shape Info:")
+print(f"- KV Cache: {kv_cache.shape} (int8)")
+print(f"- Dst K:    {dst_k.shape} (int8)")
+print(f"- Dst Scale:{dst_scale.shape} (uint8 view of float32 scales)")
+print(f"    (Calculated from HEAD_DIM={HEAD_DIM}, QUANT_BLOCK_SIZE={QUANT_BLOCK_SIZE})")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._C.cp_gather_indexer_k_quant_cache(
+    kv_cache,      # const torch::Tensor& kv_cache
+    dst_k,         # torch::Tensor& dst_k
+    dst_scale,     # torch::Tensor& dst_scale
+    block_table,   # const torch::Tensor& block_table
+    cu_seq_lens    # const torch::Tensor& cu_seq_lens
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 4. 打印输出结果与验证
+print("执行成功。")
+print("-" * 30)
+print(f"Output Dst K Sample (Row 0, first 10): {dst_k[0, :10].tolist()}")
+print(f"Output Dst Scale Shape: {dst_scale.shape}")
+```
+## 88. topk_softmax
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -292,7 +820,7 @@ print(f"TopK Weights Shape: {topk_weights.shape}")
 print(f"First Token Indices: {topk_indices[0].tolist()}")
 print(f"First Token Weights: {topk_weights[0].tolist()}")
 ```
-## 84. moe_sum
+## 89. moe_sum
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -369,7 +897,7 @@ expected = input_tensor.sum(dim=1)
 diff = (output_tensor - expected).abs().max()
 print(f"Max difference: {diff.item():.6f}")
 ```
-## 85. moe_align_block_size
+## 90. moe_align_block_size
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -456,7 +984,7 @@ print(f"Total Padded Tokens Count: {total_valid_tokens}")
 print(f"Sorted Token IDs (First 64): {sorted_token_ids[:64]}")
 print(f"Num tokens post pad: {num_tokens_post_pad[:NUM_EXPERTS]}")
 ```
-## 86. fused_moe_kernel
+## 91. fused_moe_kernel
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -581,7 +1109,397 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output Mean: {C.mean().item():.4f}")
 ```
-## 87. fast_hadamard_transform
+## 92. batched_moe_align_block_size
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def batched_moe_align_block_size(
+    max_tokens_per_batch: int64_t,
+    block_size: int64_t,
+    num_experts: int64_t,
+    sorted_ids: torch::Tensor,
+    expert_ids: torch::Tensor,
+    num_tokens_post_pad: torch::Tensor
+) -> None
+```
+### 功能描述
+batched_moe_align_block_size 是面向 MoE（混合专家模型）场景优化的批处理算子，用于对齐 token 分块大小，同步调整 token 的排序索引、对应专家 ID 及 padding 后的 token 数量，减少 MoE 计算中数据读写与分块匹配的开销，适用于大语言模型 MoE 架构的训练与推理流程。
+- 计算公式：
+当前版本中，batched_moe_align_block_size 算子用于混合专家（MoE）场景下，将每个专家的 token 数量对齐到指定 block_size（不足 block_size 整数倍的部分填充），同时调整 token 索引与专家归属的对应关系。
+
+$$
+\text{num\\_tokens\\_post\\_pad}[e] = \left\lceil \frac{\text{expert\\_num\\_tokens}[e]}{\text{block\\_size}} \right\rceil \times \text{block\\_size}
+$$
+
+对于任意位置索引 $i$ （ $0 \leq i < \text{max\\_tokens\\_per\\_batch}$ ），若 $i$ 属于专家 $e$ 的 token 区域（即 $\sum_{e'=0}^{e-1} \text{num\\_tokens\\_post\\_pad}[e'] \leq i < \sum_{e'=0}^{e} \text{num\\_tokens\\_post\\_pad}[e']$ ）：
+
+$$
+\begin{cases}
+\text{sorted\\_ids}[i] = \text{原专家}e\text{的token索引}, & i - \sum_{e'=0}^{e-1} \text{num\\_tokens\\_post\\_pad}[e'] < \text{expert\\_num\\_tokens}[e] \\
+\text{sorted\\_ids}[i] = \text{填充值}, & \text{否则}
+\end{cases}
+$$
+
+
+
+$$
+\text{expert\\_ids}[i] = e
+$$
+
+其中：
+- $\text{max\\_tokens\\_per\\_batch}$ ：标量，代表单个 batch 允许的最大 token 总数，用于约束张量维度规模
+- $\text{block\\_size}$ ：标量，代表分块对齐的目标尺寸，为正整数
+- $\text{expert\\_num\\_tokens}$ ：输入张量，形状为 $(E)$ （ $E$ 为专家总数）， $\text{expert\\_num\\_tokens}[e]$ 表示专家 $e$ 初始的 token 数量
+- $\text{sorted\\_ids}$ ：输入输出张量，形状为 $(\text{max\\_tokens\\_per\\_batch})$ ，存储按专家分组并对齐 block_size 后的 token 索引，填充区域取值为预设填充值
+- $\text{expert\\_ids}$ ：输入输出张量，形状为 $(\text{max\\_tokens\\_per\\_batch})$ ， $\text{expert\\_ids}[i]$ 表示位置 $i$ 的 token 对应的专家 id
+- $\text{num\\_tokens\\_post\\_pad}$ ：输出张量，形状为 $(E)$ ， $\text{num\\_tokens\\_post\\_pad}[e]$ 表示专家 $e$ 对齐 block_size 后的 token 数量
+- $e$ ：专家索引，满足 $0 \leq e < E$
+- $\lceil \cdot \rceil$ ：向上取整运算，用于确保 $\text{num\\_tokens\\_post\\_pad}[e]$ 为 $\text{block\\_size}$ 的整数倍
+- $\sum_{e'=0}^{e-1} \text{num\\_tokens\\_post\\_pad}[e']$ ：表示专家 $e$ 对应的 token 区域在全局张量中的起始位置（当 $e=0$ 时，求和结果为 0）
+### 参数说明
+- **max_tokens_per_batch** (int64_t, 入参): 单个批次支持的最大 token 数量，需为正整数
+- **block_size** (int64_t, 入参): MoE 计算中每个分块的 token 数量，需为正整数
+- **num_experts** (int64_t, 入参): MoE 架构中专家的总数量，需为正整数
+- **sorted_ids** (torch::Tensor, 入参): 存储 token 排序索引的张量，操作会直接修改该张量内容
+- **expert_ids** (torch::Tensor, 入参): 存储每个 token 对应专家 ID 的张量，操作会直接修改该张量内容
+- **num_tokens_post_pad** (torch::Tensor, 入参): 存储 padding 后各分块 token 数量的张量，操作会直接修改该张量内容
+### 返回值
+void: 无返回值，所有操作结果直接作用于输入的张量参数
+### 约束与调用
+- 所有张量必须位于 CUDA 设备上
+- sorted_ids、expert_ids、num_tokens_post_pad 的数据类型需为 int64（即 at::ScalarType::Long）
+- max_tokens_per_batch、block_size、num_experts 需为大于 0 的整数
+- 张量的形状需与批处理规模、token 数量及专家数量匹配
+### 调用示例
+```python
+import torch
+import mcoplib._moe_C
+# --- 配置参数 ---
+DEVICE = "cuda"
+BLOCK_SIZE = 8       
+NUM_EXPERTS = 4      
+NUM_TOKENS = 32        
+DTYPE_INT = torch.int32
+torch.set_default_device(DEVICE)
+# 1. 准备输入数据
+expert_num_tokens = torch.tensor([7, 11, 6, 8], dtype=DTYPE_INT)
+# 2. 准备输出数据
+max_capacity_arg = NUM_TOKENS
+aligned_capacity = (max_capacity_arg + BLOCK_SIZE - 1) // BLOCK_SIZE * BLOCK_SIZE
+rect_sorted_size = NUM_EXPERTS * aligned_capacity
+rect_block_size = rect_sorted_size // BLOCK_SIZE
+sorted_ids = torch.empty(rect_sorted_size, dtype=DTYPE_INT)
+block_ids_out = torch.empty(rect_block_size, dtype=DTYPE_INT)
+num_tokens_post_pad = torch.empty(1, dtype=DTYPE_INT) # 必须是大小为 1 的标量 Tensor
+# 3. 算子执行
+print(f"Running batched_moe_align_block_size with NUM_EXPERTS={NUM_EXPERTS}, BLOCK_SIZE={BLOCK_SIZE}...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 调用算子
+torch.ops._moe_C.batched_moe_align_block_size(
+    max_capacity_arg,    # int scalar
+    BLOCK_SIZE,          # int scalar
+    expert_num_tokens,   # const torch::Tensor& (int32)
+    sorted_ids,          # torch::Tensor& (int32)
+    block_ids_out,       # torch::Tensor& (int32)
+    num_tokens_post_pad  # torch::Tensor& (int32, size=[1])
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+# 4. 打印输出结果
+print("执行成功。")
+print("-" * 30)
+print(f"Input Expert Tokens:      {expert_num_tokens.tolist()}")
+print(f"Output Sorted IDs Shape:  {sorted_ids.shape} (Expect: [{rect_sorted_size}])")
+print(f"Output Block IDs Shape:   {block_ids_out.shape} (Expect: [{rect_block_size}])")
+print(f"Total Post-Pad Tokens:    {num_tokens_post_pad.item()}")
+# 简单验证一下输出
+print(f"Sample Sorted IDs (First 10): {sorted_ids[:10].tolist()}")
+```
+## 93. moe_lora_align_block_size
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```python
+def moe_lora_align_block_size(
+    topk_ids: torch.Tensor,
+    token_lora_mapping: torch.Tensor,
+    num_experts: int,
+    block_size: int,
+    max_loras: int,
+    max_num_tokens_padded: int,
+    max_num_m_blocks: int,
+    sorted_token_ids: torch.Tensor,
+    expert_ids: torch.Tensor,
+    num_tokens_post_pad: torch.Tensor,
+    adapter_enabled: torch.Tensor,
+    lora_ids: torch.Tensor
+) -> void
+```
+### 功能描述
+moe_lora_align_block_size 是面向 MoE-LoRA 混合架构优化的批处理算子，用于对齐 token 分块大小，同步处理 token 的 LoRA 映射关系、专家 ID、排序索引及 padding 后 token 数量等信息，减少 MoE-LoRA 场景下数据分块与映射的显存读写开销，适用于大语言模型 MoE-LoRA 架构的训练与推理流程。
+- 计算公式：
+当前版本中，moe_lora_align_block_size 算子用于 MoE 结合 LoRA 的场景，实现每个专家与有效 LoRA 组合的 token 数量向 block_size 对齐，并完成 token 索引、专家 ID、LoRA ID 的映射。
+
+$$
+\text{num\\_tokens\\_post\\_pad}[e, l] = 
+\begin{cases} 
+\left\lceil \frac{\text{orig\\_token\\_cnt}[e, l]}{\text{block\\_size}} \right\rceil \times \text{block\\_size}, & \text{当 } \text{adapter\\_enabled}[l] = 1 \\
+0, & \text{当 } \text{adapter\\_enabled}[l] = 0
+\end{cases}
+$$
+
+对于全局 token 位置 $i$ （ $0 \leq i < \text{max\\_num\\_tokens\\_padded}$ ），若 $i$ 处于专家 $e$ 与有效 LoRA $l$ 对应的对齐后区域（ $\text{region\\_start} \leq i < \text{region\\_end}$ ，其中 $\text{region\\_start}$ 为该区域在全局的起始位置， $\text{region\\_end} = \text{region\\_start} + \text{num\\_tokens\\_post\\_pad}[e, l]$ ），则：
+
+$$
+\text{sorted\\_token\\_ids}[i] = 
+\begin{cases} 
+\text{topk\\_ids}[t], & i - \text{region\\_start} < \text{orig\\_token\\_cnt}[e, l] \quad (t为该位置对应的原始token索引) \\
+\text{预设填充值}, & \text{否则}
+\end{cases}
+$$
+
+
+
+$$
+\text{expert\\_ids}[i] = e
+$$
+
+
+
+$$
+\text{lora\\_ids}[i] = l
+$$
+
+其中：
+- $\text{topk\\_ids}$ ：输入张量，形状为 $(T)$ （ $T$ 为原始 token 总数），存储原始 token 的 topk 索引。
+- $\text{token\\_lora\\_mapping}$ ：输入张量，形状为 $(T)$ ， $\text{token\\_lora\\_mapping}[t]$ 表示原始 token $t$ 对应的 LoRA 标识。
+- $\text{num\\_experts}$ ：标量，专家的总数量。
+- $\text{block\\_size}$ ：标量，分块对齐的目标尺寸，为正整数。
+- $\text{max\\_loras}$ ：标量，支持的最大 LoRA 数量。
+- $\text{max\\_num\\_tokens\\_padded}$ ：标量，填充后允许的最大 token 总数，约束输出张量的维度规模。
+- $\text{max\\_num\\_m\\_blocks}$ ：标量，专家与 LoRA 组合对应的最大分块数量。
+- $\text{adapter\\_enabled}$ ：输入张量，形状为 $(\text{max\\_loras})$ ， $\text{adapter\\_enabled}[l]$ 表示 LoRA 标识 $l$ 是否处于有效状态。
+- $\text{sorted\\_token\\_ids}$ ：输出张量，形状为 $(\text{max\\_num\\_tokens\\_padded})$ ，存储按专家-有效 LoRA 组合对齐 block_size 后的 token 索引，填充区域取值为预设填充值。
+- $\text{expert\\_ids}$ ：输出张量，形状为 $(\text{max\\_num\\_tokens\\_padded})$ ， $\text{expert\\_ids}[i]$ 表示位置 $i$ 的 token 对应的专家 ID。
+- $\text{num\\_tokens\\_post\\_pad}$ ：输出张量，形状为 $(\text{num\\_experts}, \text{max\\_loras})$ ， $\text{num\\_tokens\\_post\\_pad}[e, l]$ 表示专家 $e$ 与 LoRA $l$ 组合对齐 block_size 后的 token 数量。
+- $\text{lora\\_ids}$ ：输出张量，形状为 $(\text{max\\_num\\_tokens\\_padded})$ ， $\text{lora\\_ids}[i]$ 表示位置 $i$ 的 token 对应的 LoRA 标识。
+- $e$ ：专家索引，满足 $0 \leq e < \text{num\\_experts}$ 。
+- $l$ ：LoRA 标识，满足 $0 \leq l < \text{max\\_loras}$ 。
+- $\text{orig\\_token\\_cnt}[e, l]$ ：标量，专家 $e$ 与 LoRA $l$ 组合对应的原始 token 数量。
+- $\lceil \cdot \rceil$ ：向上取整运算，确保 $\text{num\\_tokens\\_post\\_pad}[e, l]$ 为 $\text{block\\_size}$ 的整数倍。
+### 参数说明
+- **topk_ids** (torch.Tensor, 入参): 存储 topk 选择对应的 token 索引的张量
+- **token_lora_mapping** (torch.Tensor, 入参): 存储每个 token 对应的 LoRA 适配器映射关系的张量
+- **num_experts** (int, 入参): MoE 架构中专家的总数量，需为正整数
+- **block_size** (int, 入参): MoE-LoRA 计算中每个分块的 token 数量，需为正整数
+- **max_loras** (int, 入参): 架构支持的最大 LoRA 适配器数量，需为正整数
+- **max_num_tokens_padded** (int, 入参): 单个批次中 padding 后的最大 token 数量，需为正整数
+- **max_num_m_blocks** (int, 入参): 计算中支持的最大分块数量，需为正整数
+- **sorted_token_ids** (torch.Tensor, 入参): 存储 token 排序后索引的张量，算子会直接修改该张量内容
+- **expert_ids** (torch.Tensor, 入参): 存储每个 token 对应专家 ID 的张量，算子会直接修改该张量内容
+- **num_tokens_post_pad** (torch.Tensor, 入参): 存储每个分块 padding 后 token 数量的张量，算子会直接修改该张量内容
+- **adapter_enabled** (torch.Tensor, 入参): 存储各 LoRA 适配器启用状态的张量
+- **lora_ids** (torch.Tensor, 入参): 存储每个 token 对应的 LoRA 适配器 ID 的张量
+### 返回值
+void: 无返回值，所有操作结果直接作用于输入的张量参数
+### 约束与调用
+- 所有张量必须位于 CUDA 设备上
+- 所有张量的数据类型需为 int64（即 torch.int64）
+- num_experts、block_size、max_loras 等整数参数需为大于 0 的正整数
+- block_size 需满足大于 0 的约束（算子内部包含该校验逻辑）
+- 各张量的形状需与批次规模、token 数量、专家数量及 LoRA 适配器数量匹配
+### 调用示例
+```python
+import torch
+import mcoplib._moe_C
+# --- 配置参数 ---
+DEVICE = "cuda"
+BLOCK_SIZE = 8
+NUM_EXPERTS = 8        
+MAX_LORAS = 4          
+NUM_TOKENS = 64        
+CAPACITY_PER_LORA = 64 
+# 确保 Capacity 是 Block Size 的倍数
+MAX_NUM_TOKENS_PADDED = (CAPACITY_PER_LORA + BLOCK_SIZE - 1) // BLOCK_SIZE * BLOCK_SIZE
+MAX_NUM_M_BLOCKS = MAX_NUM_TOKENS_PADDED // BLOCK_SIZE
+DTYPE_INT = torch.int32 
+torch.set_default_device(DEVICE)
+print(f"Capacity per LoRA: {MAX_NUM_TOKENS_PADDED} (Safe for {NUM_TOKENS} tokens)")
+# 1. 准备输入数据
+topk_ids = torch.randint(0, NUM_EXPERTS, (NUM_TOKENS, 1), dtype=DTYPE_INT)
+token_lora_mapping = torch.randint(0, MAX_LORAS, (NUM_TOKENS,), dtype=DTYPE_INT)
+# 2. 准备输出数据 
+out_sorted_size = MAX_LORAS * MAX_NUM_TOKENS_PADDED
+sorted_token_ids = torch.zeros(out_sorted_size, dtype=DTYPE_INT)
+# expert_ids 大小
+expert_ids = torch.zeros(MAX_LORAS * MAX_NUM_M_BLOCKS * NUM_EXPERTS, dtype=DTYPE_INT) 
+num_tokens_post_pad = torch.zeros(MAX_LORAS, dtype=DTYPE_INT)
+adapter_enabled = torch.ones(MAX_LORAS, dtype=DTYPE_INT)
+lora_ids = torch.zeros(MAX_LORAS, dtype=DTYPE_INT)
+# 3. 算子执行
+print(f"Running moe_lora_align_block_size...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._moe_C.moe_lora_align_block_size(
+    topk_ids,               
+    token_lora_mapping,     
+    NUM_EXPERTS,            
+    BLOCK_SIZE,             
+    MAX_LORAS,              
+    MAX_NUM_TOKENS_PADDED,  
+    MAX_NUM_M_BLOCKS,       
+    sorted_token_ids,       
+    expert_ids,             
+    num_tokens_post_pad,    
+    adapter_enabled,        
+    lora_ids                
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print("执行成功。")
+print("-" * 30)
+print(f"Num Tokens Post Pad (Per LoRA): {num_tokens_post_pad.tolist()}")
+# 验证一下总数是否接近 64 (会有 padding)
+print(f"Total tokens aligned: {num_tokens_post_pad.sum().item()}")
+```
+## 94. reshape_and_cache_new
+### 支持的产品型号
+- Metax C500/C550/C588/C600
+### 接口原型
+```cpp
+def reshape_and_cache_new(
+    torch::Tensor& key,
+    torch::Tensor& value,
+    torch::Tensor& key_cache,
+    torch::Tensor& value_cache,
+    torch::Tensor& slot_mapping,
+    const std::string& kv_cache_dtype,
+    const double kv_scale,
+    const double v_scale
+) -> None
+```
+### 功能描述
+reshape_and_cache_new 算子用于 Transformer 注意力机制的 KV 缓存管理：对输入的 key、value 张量进行形状重塑，通过 kv_scale、v_scale 完成缩放处理，再借助 slot_mapping 映射到对应缓存位置，最终将处理结果写入 key_cache 和 value_cache。该算子融合了重塑、缩放、缓存映射流程，减少了内存交互开销，提升了 KV 缓存的存储与访问效率。
+### 参数说明
+- **key** (torch.Tensor, 入参): 注意力机制的 key 输入张量
+- **value** (torch.Tensor, 入参): 注意力机制的 value 输入张量
+- **key_cache** (torch.Tensor, 入参/出参): 存储处理后 key 的缓存张量，计算结果会写入其中
+- **value_cache** (torch.Tensor, 入参/出参): 存储处理后 value 的缓存张量，计算结果会写入其中
+- **slot_mapping** (torch.Tensor, 入参): 缓存位置映射张量，用于定位 key/value 在缓存中的存储地址
+- **kv_cache_dtype** (std::string, 入参): KV 缓存使用的数据类型描述字符串
+- **kv_scale** (double, 入参): key 与 value 的通用缩放因子
+- **v_scale** (double, 入参): value 张量的额外精细化缩放因子
+### 约束与调用
+- 所有张量必须部署在目标加速设备（如 CUDA/Metax 硬件）上
+- kv_cache_dtype 需与 key_cache/value_cache 的实际类型一致，支持 float16、bfloat16、float32
+- slot_mapping 的形状需与 key/value、缓存张量的维度匹配，确保映射关系有效
+- key、value 的维度需符合 Transformer 注意力机制中 key/value 的标准形状规范
+- 计算公式：
+
+$$
+  \begin{align*}
+  \text{key}_{\text{reshaped}} &= \text{reshape}(\text{key}, [B, H_k, D, L]) \\
+  \text{value}_{\text{reshaped}} &= \text{reshape}(\text{value}, [B, H_k, D, L]) \\
+  \text{key}_{\text{scaled}} &= \text{key}_{\text{reshaped}} \times \text{kv\\_scale} \\
+  \text{value}_{\text{scaled}} &= \text{value}_{\text{reshaped}} \times \text{kv\\_scale} \times \text{v\\_scale} \\
+  \text{key\\_cache}[\text{slot\\_mapping}] &= \text{key}_{\text{scaled}} \\
+  \text{value\\_cache}[\text{slot\\_mapping}] &= \text{value}_{\text{scaled}}
+  \end{align*}
+$$
+
+  其中：
+- $\text{key} \in \mathbb{R}^{B_{\text{in}} \times L_{\text{in}} \times H_k \times D}$ 是输入键张量（重塑前）
+- $\text{value} \in \mathbb{R}^{B_{\text{in}} \times L_{\text{in}} \times H_k \times D}$ 是输入值张量（重塑前）
+- $\text{key}_{\text{reshaped}} \in \mathbb{R}^{B \times H_k \times D \times L}$ 是重塑后的键张量
+- $\text{value}_{\text{reshaped}} \in \mathbb{R}^{B \times H_k \times D \times L}$ 是重塑后的值张量
+- $\text{kv\\_scale} \in \mathbb{R}$ 是 key/value 通用缩放因子（标量）
+- $\text{v\\_scale} \in \mathbb{R}$ 是 value 张量的额外精细化缩放因子（标量）
+- $\text{key}_{\text{scaled}} \in \mathbb{R}^{B \times H_k \times D \times L}$ 是缩放后的键张量
+- $\text{value}_{\text{scaled}} \in \mathbb{R}^{B \times H_k \times D \times L}$ 是缩放后的值张量
+- $\text{slot\\_mapping} \in \mathbb{Z}^{B \times H_k \times D \times L}$ 是缓存位置映射张量，元素为缓存张量的索引（整数型）
+- $\text{key\\_cache} \in \mathbb{R}^{B_{\text{cache}} \times H_k \times D \times L_{\text{cache}}}$ 是键缓存张量
+- $\text{value\\_cache} \in \mathbb{R}^{B_{\text{cache}} \times H_k \times D \times L_{\text{cache}}}$ 是值缓存张量
+- $B_{\text{in}}$ 是输入批次维度， $L_{\text{in}}$ 是输入序列长度维度
+- $B$ 是重塑后批次维度， $H_k$ 是键值头数（kv_head_num）， $D$ 是头维度（head_size）， $L$ 是重塑后序列长度维度
+- $B_{\text{cache}}$ 是缓存批次维度， $L_{\text{cache}}$ 是缓存序列长度维度
+  形状重塑的具体操作（Transformer 标准 KV 张量维度转换）：
+
+$$
+  \text{reshape}(X, [B, H_k, D, L]) = \text{transpose}(\text{view}(X, [B, L, H_k, D]), 1, 2)
+$$
+
+  其中 $X$ 代表 $\text{key}$ 或 $\text{value}$ ， $\text{view}(\cdot)$ 为张量维度重塑操作（不改变数据顺序）， $\text{transpose}(\cdot, 1, 2)$ 为维度转置操作（交换第 1 维和第 2 维，维度索引从 0 开始）。
+  对于 GQA（Grouped Query Attention）配置兼容场景：
+
+$$
+  H_k = \frac{H}{G}
+$$
+
+  其中 $H$ 是查询头数（q_head_num）， $G$ 是 GQA 分组数（MQA 时 $G=H$ ，此时 $H_k=1$ ；Multi-Head Attention 时 $G=1$ ，此时 $H_k=H$ ）。
+### 调用示例
+```python
+import torch
+import mcoplib.lmdeploy as lmdeploy
+# 设置计算设备
+device = "cuda" if torch.cuda.is_available() else "cpu"
+# 1. 定义维度参数
+num_tokens = 2       # 当前batch的token数量
+num_heads = 32       # 注意力头数
+head_size = 128      # 每个头的维度
+block_size = 16      # PagedAttention的块大小
+num_blocks = 1024    # 预分配的显存块数量
+x = 16 
+assert head_size % x == 0, "head_size must be divisible by x"
+# 2. 创建输入张量 (Key 和 Value)
+key = torch.randn(
+    num_tokens, num_heads, head_size,
+    dtype=torch.float16,
+    device=device
+)
+value = torch.randn_like(key)
+# 3. 创建KV Cache (输出/更新目标)
+# Key Cache 形状: [num_blocks, num_heads, head_size/x, block_size, x]
+key_cache_shape = (num_blocks, num_heads, head_size // x, block_size, x)
+key_cache = torch.zeros(
+    key_cache_shape,
+    dtype=torch.float16,
+    device=device
+)
+# Value Cache 形状: [num_blocks, num_heads, head_size, block_size]
+value_cache_shape = (num_blocks, num_heads, head_size, block_size)
+value_cache = torch.zeros(
+    value_cache_shape,
+    dtype=torch.float16,
+    device=device
+)
+# 4. 创建 Slot Mapping
+slot_mapping = torch.tensor([0, 1], dtype=torch.long, device=device)
+# 5. 其他标量参数
+kv_cache_dtype = "auto"
+kv_scale = 1.0
+v_scale = 1.0
+# 6. 调用算子
+# void reshape_and_cache_new(...)
+lmdeploy.reshape_and_cache_new(
+    key, 
+    value, 
+    key_cache, 
+    value_cache, 
+    slot_mapping, 
+    kv_cache_dtype, 
+    kv_scale, 
+    v_scale
+)
+print("reshape_and_cache_new computation completed")
+print(f"Key Input shape: {key.shape}")
+print(f"Key Cache shape: {key_cache.shape}")
+print(f"Slot Mapping: {slot_mapping}")
+print("Cache updated successfully.")
+```
+---
+## 95. fast_hadamard_transform
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -656,7 +1574,7 @@ print("执行成功。")
 print(f"Input shape: {input_tensor.shape}")
 print(f"Reconstruction Max Diff: {diff.item()}")
 ```
-## 88. fast_hadamard_transform_12N
+## 96. fast_hadamard_transform_12N
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -731,7 +1649,7 @@ print("执行成功。")
 print(f"Input shape: {input_tensor.shape}")
 print(f"Reconstruction Max Diff: {diff.item()}")
 ```
-## 89. fast_hadamard_transform_20N
+## 97. fast_hadamard_transform_20N
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -807,7 +1725,7 @@ print("执行成功。")
 print(f"Input shape: {input_tensor.shape}")
 print(f"Reconstruction Max Diff: {diff.item()}")
 ```
-## 90. fast_hadamard_transform_28N
+## 98. fast_hadamard_transform_28N
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -883,7 +1801,7 @@ print("执行成功。")
 print(f"Input shape: {input_tensor.shape}")
 print(f"Reconstruction Max Diff: {diff.item()}")
 ```
-## 91. fast_hadamard_transform_40N
+## 99. fast_hadamard_transform_40N
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -948,7 +1866,7 @@ print(f"Input shape: {input_tensor.shape}")
 print(f"Output shape: {output.shape}")
 print(f"Output sample (first 5 elements): {output[0, 0, :5]}")
 ```
-## 92. mctlass_moe_w4a16_gemm_kernel_mnk
+## 100. mctlass_moe_w4a16_gemm_kernel_mnk
 ### 支持的产品型号
 - Metax C500/C550/C588/C600
 ### 接口原型
@@ -1039,714 +1957,4 @@ result = mcoplib.sgl_moe_fused_w4a16.mctlass_moe_w4a16_gemm_kernel_mnk(
 print("mctlass_moe_w4a16_gemm_kernel_mnk called successfully")
 print(f"Input Params -> Tokens: {num_valid_tokens}, N: {N}, K: {K}, Group: {group}")
 print(f"Output Result (Kernel m size): {result}")
-```
-## 93. lightning_attention_decode
-### 支持的产品型号
-- Metax C500/C550/C588/C600
-### 接口原型
-```cpp
-def lightning_attention_decode(
-    q: torch.Tensor,
-    k: torch.Tensor,
-    v: torch.Tensor,
-    past_kv: torch.Tensor,
-    output: torch.Tensor,
-    slope_h: float
-) -> None
-```
-### 功能描述
-实现 Transformer 解码阶段的 Lightning Attention 计算，通过共享内存优化内存访问效率：
-1. 将查询（q）、键（k）、值（v）及历史键值缓存（past_kv）加载到共享内存；
-2. 计算注意力权重的缩放因子（ratio）；
-3. 更新历史键值缓存（past_kv）；
-4. 完成注意力加权求和并将结果写入 output 张量。
-该算子通过内存访问融合与共享内存复用，提升了解码阶段注意力计算的性能。
-- 计算公式：
-
-$$
-  \begin{align*}
-  &\text{K}_{\text{total}} = \text{concat}([\text{past\\_kv}_k, K], 2) \\
-  &\text{V}_{\text{total}} = \text{concat}([\text{past\\_kv}_v, V], 2) \\
-  &\text{score} = \frac{Q \cdot \text{K}_{\text{total}}^T}{\sqrt{d_k}} \cdot \frac{1}{1 + \exp(-\text{slope\\_h} \cdot \text{len}(\text{K}_{\text{total}}))} \\
-  &\text{attn\\_weight} = \text{softmax}(\text{score}) \\
-  &\text{output} = \text{attn\\_weight} \cdot \text{V}_{\text{total}} \\
-  &\text{past\\_kv} = \text{concat}([\text{past\\_kv}, \text{concat}([K, V], 3)], 2)
-  \end{align*}
-$$
-
-  其中：
-- $Q \in \mathbb{R}^{\text{bs} \times H \times 1 \times d_k}$ 是解码阶段单步查询张量，dtype∈{float16, bfloat16, float32}
-- $K \in \mathbb{R}^{\text{bs} \times H_k \times 1 \times d_k}$ 是解码阶段单步键张量，dtype∈{float16, bfloat16, float32}
-- $V \in \mathbb{R}^{\text{bs} \times H_k \times 1 \times d_v}$ 是解码阶段单步值张量，dtype∈{float16, bfloat16, float32}，通常 $d_v = d_k$
-- $\text{past\\_kv} = (\text{past\\_kv}_k, \text{past\\_kv}_v) \in \mathbb{R}^{\text{bs} \times H_k \times L_{\text{past}} \times (d_k + d_v)}$ 是历史键值缓存张量，dtype∈{float16, bfloat16, float32}，入参/出参
-- $\text{output} \in \mathbb{R}^{\text{bs} \times H \times 1 \times d_v}$ 是注意力计算输出张量，dtype∈{float16, bfloat16, float32}
-- $\text{slope\\_h} \in \mathbb{R}$ 是注意力权重缩放斜率参数
-- $\text{concat}([T_1,T_2], dim)$ 表示沿 $dim$ 维度拼接张量 $T_1$ 和 $T_2$
-- $\text{softmax}(\cdot)$ 表示沿序列维度（第 2 维）的 softmax 归一化操作
-- $\text{len}(\cdot)$ 表示张量沿序列维度的长度计算， $\text{len}(\text{K}_{\text{total}}) = L_{\text{past}} + 1$
-- $\text{bs}$ 是 batch 大小， $H$ 是查询注意力头数， $H_k$ 是键值注意力头数（GQA/MQA 配置下 $H_k \leq H$ ）
-- $d_k$ 是键/查询头维度（head size）， $d_v$ 是值头维度， $L_{\text{past}}$ 是历史序列长度
-- $\cdot^T$ 表示张量在最后两个维度的转置操作， $\cdot$ 表示矩阵乘法（最后两个维度）
-- $\exp(\cdot)$ 表示逐元素指数运算， $\sqrt{\cdot}$ 表示开平方运算
-- $+$ 表示逐元素加法， $\cdot$ （缩放因子与分数的相乘）表示逐元素乘法
-- $[:,a:b]$ 表示张量沿指定维度取 $a$ 到 $b$ 的切片（CUDA 内核中共享内存加载/存储时的索引操作）
-### 参数说明
-- **q** (torch.Tensor, 入参): 注意力查询张量，需位于 CUDA 设备且为连续张量
-- **k** (torch.Tensor, 入参): 注意力键张量，需位于 CUDA 设备且为连续张量
-- **v** (torch.Tensor, 入参): 注意力值张量，需位于 CUDA 设备且为连续张量
-- **past_kv** (torch.Tensor, 入参/出参): 历史键值对缓存，计算中会更新该缓存，需位于 CUDA 设备且为连续张量
-- **output** (torch.Tensor, 出参): 注意力计算输出张量，结果直接写入此处，需位于 CUDA 设备且为连续张量
-- **slope_h** (float, 入参): 用于计算注意力权重缩放因子的参数
-### 返回值
-无返回值，变换结果直接写入输出张量中
-### 约束与调用
-- 所有张量必须部署在 CUDA 设备上
-- 所有张量需为连续（contiguous）张量，否则会触发合法性检查失败
-- 支持的数据类型：float16、bfloat16、float32
-- 线程块大小固定为`THREADS_PER_BLOCK`（代码中定义为 128），网格大小需根据张量的 batch_size、维度动态计算
-### 调用示例
-```python
-import torch
-import mcoplib.sgl_kernel
-# 设置计算设备
-device = "cuda" if torch.cuda.is_available() else "cpu"
-assert device == "cuda", "lightning_attention_decode仅支持CUDA设备"
-# 核心参数
-bs = 2               
-H = 16               
-Hk = 8               
-dk = 64              
-dv = 64              
-L_past = 10         
-# 1. 构造输入张量
-q = torch.randn(
-    bs, H, 1, dk,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-k = torch.randn(
-    bs, Hk, 1, dk,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-v = torch.randn(
-    bs, Hk, 1, dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-past_kv = torch.randn(
-    bs, Hk, L_past, dk + dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-output = torch.empty(
-    bs, H, 1, dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-slope = torch.tensor(0.1, dtype=torch.float32, device=device)
-new_kv = torch.empty(
-    bs, Hk, L_past + 1, dk + dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-# 调用算子
-torch.ops.sgl_kernel.lightning_attention_decode(
-    q=q,
-    k=k,
-    v=v,
-    past_kv=past_kv,
-    slope=slope,
-    output=output,
-    new_kv=new_kv
-)
-# 输出结果
-print("lightning_attention_decode computation completed")
-print(f"Output shape: {output.shape}")
-print(f"Updated new_kv shape: {new_kv.shape}")
-```
-## 94. meta_size
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def meta_size() -> int:
-    pass
-```
-### 功能描述
-meta_size 算子用于获取 Custom Allreduce 机制所需的元数据（Metadata）缓冲区的大小（以字节为单位）。在分布式推理场景中，自定义 All-Reduce 内核需要一块共享内存区域来进行秩（Rank）之间的同步信号交换和状态管理。
-此功能主要应用于以下场景：
-1. 显存分配：在初始化通信器之前，计算需要分配的 IPC 共享内存的总大小（通常为 `meta_size () + max_buffer_size`）。
-2. 偏移量计算：确定数据缓冲区在共享内存块中的起始偏移量。
-- 操作逻辑：
-    算子调用底层 C++ 接口，返回预定义的元数据结构体所占用的字节数。
-    该数值是一个固定常量，取决于底层通信协议的设计。
-**主要功能包括**：
-- 返回用于同步和元数据的显存大小要求。
-- 辅助上层应用进行正确的显存切分和管理。
-### 参数说明
-无参数
-### 返回值
-返回一个整数（int），表示元数据缓冲区所需的字节大小
-### 约束与调用
-- 该算子返回的是静态配置值，不依赖于当前的输入数据
-- 通常在 `CustomAllreduce` 初始化阶段调用
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-# 配置参数
-# 无需特定配置，直接调用
-# 算子执行
-print(f"Running meta_size...")
-size_in_bytes = torch.ops.sgl_kernel.meta_size()
-# 验证结果
-print("执行成功。")
-print(f"Meta Size required: {size_in_bytes} bytes")
-```
-## 95. init_custom_ar
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def init_custom_ar(
-    meta_ptrs: List[int],
-    rank_data: torch.Tensor,
-    rank: int,
-    full_nvlink: bool
-) -> int:
-    pass
-```
-### 功能描述
-init_custom_ar 算子用于初始化自定义 All-Reduce（Custom Allreduce）通信器的底层 C++ 状态对象。
-在分布式推理初始化阶段，该算子负责构建用于同步和通信的上下文环境。它接收所有 Rank 的元数据（Meta）缓冲区地址，从而允许内核通过 P2P（Peer-to-Peer）机制在不同 GPU 之间直接读写同步信号，实现低延迟的协同工作。
-**主要功能包括**：
-- 创建并初始化 `CustomAllReduce` C++ 对象。
-- 注册用于跨设备同步的共享内存地址（Meta Pointers）。
-- 配置拓扑信息（如 Rank ID 和 NVLink 状态）。
-- 返回状态对象的指针（Handle），供后续的注册和通信操作使用。
-### 参数说明
-- **meta_ptrs** (List[int], 入参): 包含通信组中所有 Rank 的元数据缓冲区（Meta Buffer）物理地址的列表。
-- 列表长度必须等于 `world_size`。
-- 第 `i` 个元素必须是 Rank `i` 的 Meta Buffer 在当前设备上可见的内存地址（通常通过 IPC 打开句柄获得）。
-- **rank_data** (torch.Tensor, 入参): 用于存储 Rank 相关辅助数据的张量，通常作为临时缓冲区或用于存储拓扑信息。
-- **rank** (int, 入参): 当前进程在通信组中的 Rank ID。
-- **full_nvlink** (bool, 入参): 标志位，指示当前环境是否支持全互联的 NVLink/高速互联拓扑。内核可能会根据此标志选择不同的通信策略。
-### 返回值
-返回一个整数（int），代表底层 C++ `CustomAllReduce` 状态对象的内存地址（指针）。该值需被妥善保存，并在调用 `register_buffer`、`all_reduce` 和 `dispose` 时传入。
-### 约束与调用
-- `meta_ptrs` 中的地址必须是有效的，且当前设备必须具有访问这些地址的权限（P2P Access Enabled）。
-- 必须在分布式环境初始化（如 `init_process_group`）之后调用。
-- 返回的指针必须在结束时通过 `dispose` 释放，否则会导致内存泄漏。
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-# 配置参数
-rank = 0
-world_size = 2
-full_nvlink = True
-device = "cuda"
-# 1. 准备 rank_data 缓冲区
-rank_data = torch.empty(8 * 1024 * 1024, dtype=torch.uint8, device=device)
-# 2. 准备 meta_ptrs
-# 在实际场景中，这通常涉及以下步骤：
-# a. 各 Rank 分配 meta buffer (torch.empty)
-# b. 获取 IPC Handle (cudaIpcGetMemHandle)
-# c. 通过 all_gather 交换 Handle
-# d. 通过 cudaIpcOpenMemHandle 打开 Handle 获取地址
-# 这里为了演示，假设我们已经获取了两个有效的设备指针地址
-fake_meta_ptr_rank0 = 140737488355328
-fake_meta_ptr_rank1 = 140737488355400
-meta_ptrs = [fake_meta_ptr_rank0, fake_meta_ptr_rank1]
-# 算子执行
-print(f"Running init_custom_ar...")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 初始化并获取状态指针
-state_ptr = torch.ops.sgl_kernel.init_custom_ar(
-    meta_ptrs,
-    rank_data,
-    rank,
-    full_nvlink
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 验证结果
-print(f"初始化完成，State Pointer: {state_ptr}")
-# 后续需调用 dispose(state_ptr) 释放资源
-```
-## 96. all_reduce
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def all_reduce(
-    fa: int,
-    inp: torch.Tensor,
-    out: torch.Tensor,
-    buffer_ptr: int,
-    buffer_size: int
-) -> None:
-    pass
-```
-### 功能描述
-all_reduce 算子用于在 Custom Allreduce 上下文中执行 out-of-place 的规约操作。该算子通常在 Eager 模式下或缓冲区尚未注册时使用。它利用初始化好的 Custom Allreduce 状态，将本地输入 inp 规约到输出 out，并在此过程中使用临时缓冲区 buffer 进行数据中转。
-此功能主要应用于以下场景：
-1. 未注册张量的规约：当输入张量的内存地址未在初始化阶段通过 `init_custom_ar` 或 `register_buffer` 注册时，需要显式传递一个已注册的临时缓冲区 `buffer` 来协助通信。
-2. Eager 模式下的动态规约：在动态图执行模式下，随时对任意张量进行 All-Reduce 操作。
-- 操作逻辑：
-    算子首先将输入数据 inp 拷贝到已注册的共享缓冲区 buffer 中。
-    内核利用 P2P 机制直接访问其他 Rank 的 buffer，执行规约计算（如 Sum）。
-    最终结果写回到本地输出 out。
-**主要功能包括**：
-- 支持未注册张量的高效 All-Reduce。
-- 自动处理数据搬运和同步。
-- 规约操作默认为 Sum。
-### 参数说明
-- **fa** (int, 入参): Custom Allreduce 的状态指针（Flat Address），由 `init_custom_ar` 返回
-- **inp** (torch.Tensor, 入参): 需要进行规约的本地输入张量
-- **out** (torch.Tensor, 出参): 存储规约结果的输出张量，形状和数据类型需与 `inp` 一致
-- **buffer_ptr** (int, 入参): 当前 Rank 上已注册的临时缓冲区的内存地址指针。该缓冲区的容量必须能够容纳 `inp` 的数据
-- **buffer_size** (int, 入参): 临时缓冲区的大小（以字节为单位），用于边界检查
-### 返回值
-无返回值，规约结果直接写入 `out` 张量中
-### 约束与调用
-- `fa` 必须是有效的状态指针
-- `inp` 和 `out` 必须在同一设备上，且数据类型一致
-- `buffer_ptr` 指向的内存区域必须足够大（`>= inp.numel () * inp.element_size ()`），且必须已经通过 `register_buffer` 注册到 `fa` 关联的通信器中
-- 参与通信的所有 Rank 必须同时调用该算子，且输入张量形状一致
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-rank_state_ptr = 123456789
-device = "cuda"
-inp = torch.randn(1024, 1024, dtype=torch.float16, device=device)
-out = torch.empty_like(inp)
-required_size = inp.numel() * inp.element_size()
-temp_buffer = torch.empty(required_size, dtype=torch.uint8, device=device)
-real_buffer_ptr = temp_buffer.data_ptr()
-real_buffer_size = temp_buffer.numel()
-print(f"输入形状: {inp.shape}")
-print(f"缓冲区真实地址 (buffer_ptr): {real_buffer_ptr}")
-print(f"缓冲区大小 (buffer_size): {real_buffer_size}")
-print("Running all_reduce...")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-torch.ops.sgl_kernel.all_reduce(
-    rank_state_ptr,
-    inp,
-    out,
-    real_buffer_ptr,
-    real_buffer_size
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-print("All-Reduce 完成。")
-```
-## 97. lightning_attention_decode
-### 支持的产品型号
-- Metax C500/C550/C588/C600
-### 接口原型
-```cpp
-def lightning_attention_decode(
-    q: torch.Tensor,
-    k: torch.Tensor,
-    v: torch.Tensor,
-    past_kv: torch.Tensor,
-    output: torch.Tensor,
-    slope_h: float
-) -> None
-```
-### 功能描述
-实现 Transformer 解码阶段的 Lightning Attention 计算，通过共享内存优化内存访问效率：
-1. 将查询（q）、键（k）、值（v）及历史键值缓存（past_kv）加载到共享内存；
-2. 计算注意力权重的缩放因子（ratio）；
-3. 更新历史键值缓存（past_kv）；
-4. 完成注意力加权求和并将结果写入 output 张量。
-该算子通过内存访问融合与共享内存复用，提升了解码阶段注意力计算的性能。
-- 计算公式：
-
-$$
-  \begin{align*}
-  &\text{K}_{\text{total}} = \text{concat}([\text{past\\_kv}_k, K], 2) \\
-  &\text{V}_{\text{total}} = \text{concat}([\text{past\\_kv}_v, V], 2) \\
-  &\text{score} = \frac{Q \cdot \text{K}_{\text{total}}^T}{\sqrt{d_k}} \cdot \frac{1}{1 + \exp(-\text{slope\\_h} \cdot \text{len}(\text{K}_{\text{total}}))} \\
-  &\text{attn\\_weight} = \text{softmax}(\text{score}) \\
-  &\text{output} = \text{attn\\_weight} \cdot \text{V}_{\text{total}} \\
-  &\text{past\\_kv} = \text{concat}([\text{past\\_kv}, \text{concat}([K, V], 3)], 2)
-  \end{align*}
-$$
-
-  其中：
-- $Q \in \mathbb{R}^{\text{bs} \times H \times 1 \times d_k}$ 是解码阶段单步查询张量，dtype∈{float16, bfloat16, float32}
-- $K \in \mathbb{R}^{\text{bs} \times H_k \times 1 \times d_k}$ 是解码阶段单步键张量，dtype∈{float16, bfloat16, float32}
-- $V \in \mathbb{R}^{\text{bs} \times H_k \times 1 \times d_v}$ 是解码阶段单步值张量，dtype∈{float16, bfloat16, float32}，通常 $d_v = d_k$
-- $\text{past\\_kv} = (\text{past\\_kv}_k, \text{past\\_kv}_v) \in \mathbb{R}^{\text{bs} \times H_k \times L_{\text{past}} \times (d_k + d_v)}$ 是历史键值缓存张量，dtype∈{float16, bfloat16, float32}，入参/出参
-- $\text{output} \in \mathbb{R}^{\text{bs} \times H \times 1 \times d_v}$ 是注意力计算输出张量，dtype∈{float16, bfloat16, float32}
-- $\text{slope\\_h} \in \mathbb{R}$ 是注意力权重缩放斜率参数
-- $\text{concat}([T_1,T_2], dim)$ 表示沿 $dim$ 维度拼接张量 $T_1$ 和 $T_2$
-- $\text{softmax}(\cdot)$ 表示沿序列维度（第 2 维）的 softmax 归一化操作
-- $\text{len}(\cdot)$ 表示张量沿序列维度的长度计算， $\text{len}(\text{K}_{\text{total}}) = L_{\text{past}} + 1$
-- $\text{bs}$ 是 batch 大小， $H$ 是查询注意力头数， $H_k$ 是键值注意力头数（GQA/MQA 配置下 $H_k \leq H$ ）
-- $d_k$ 是键/查询头维度（head size）， $d_v$ 是值头维度， $L_{\text{past}}$ 是历史序列长度
-- $\cdot^T$ 表示张量在最后两个维度的转置操作， $\cdot$ 表示矩阵乘法（最后两个维度）
-- $\exp(\cdot)$ 表示逐元素指数运算， $\sqrt{\cdot}$ 表示开平方运算
-- $+$ 表示逐元素加法， $\cdot$ （缩放因子与分数的相乘）表示逐元素乘法
-- $[:,a:b]$ 表示张量沿指定维度取 $a$ 到 $b$ 的切片（CUDA 内核中共享内存加载/存储时的索引操作）
-### 参数说明
-- **q** (torch.Tensor, 入参): 注意力查询张量，需位于 CUDA 设备且为连续张量
-- **k** (torch.Tensor, 入参): 注意力键张量，需位于 CUDA 设备且为连续张量
-- **v** (torch.Tensor, 入参): 注意力值张量，需位于 CUDA 设备且为连续张量
-- **past_kv** (torch.Tensor, 入参/出参): 历史键值对缓存，计算中会更新该缓存，需位于 CUDA 设备且为连续张量
-- **output** (torch.Tensor, 出参): 注意力计算输出张量，结果直接写入此处，需位于 CUDA 设备且为连续张量
-- **slope_h** (float, 入参): 用于计算注意力权重缩放因子的参数
-### 返回值
-无返回值，变换结果直接写入输出张量中
-### 约束与调用
-- 所有张量必须部署在 CUDA 设备上
-- 所有张量需为连续（contiguous）张量，否则会触发合法性检查失败
-- 支持的数据类型：float16、bfloat16、float32
-- 线程块大小固定为`THREADS_PER_BLOCK`（代码中定义为 128），网格大小需根据张量的 batch_size、维度动态计算
-### 调用示例
-```python
-import torch
-import mcoplib.sgl_kernel
-# 设置计算设备
-device = "cuda" if torch.cuda.is_available() else "cpu"
-assert device == "cuda", "lightning_attention_decode仅支持CUDA设备"
-# 核心参数
-bs = 2               
-H = 16               
-Hk = 8               
-dk = 64              
-dv = 64              
-L_past = 10         
-# 1. 构造输入张量
-q = torch.randn(
-    bs, H, 1, dk,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-k = torch.randn(
-    bs, Hk, 1, dk,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-v = torch.randn(
-    bs, Hk, 1, dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-past_kv = torch.randn(
-    bs, Hk, L_past, dk + dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-output = torch.empty(
-    bs, H, 1, dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-slope = torch.tensor(0.1, dtype=torch.float32, device=device)
-new_kv = torch.empty(
-    bs, Hk, L_past + 1, dk + dv,
-    dtype=torch.float32, device=device, requires_grad=False
-)
-# 调用算子
-torch.ops.sgl_kernel.lightning_attention_decode(
-    q=q,
-    k=k,
-    v=v,
-    past_kv=past_kv,
-    slope=slope,
-    output=output,
-    new_kv=new_kv
-)
-# 输出结果
-print("lightning_attention_decode computation completed")
-print(f"Output shape: {output.shape}")
-print(f"Updated new_kv shape: {new_kv.shape}")
-```
-## 98. merge_state
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def merge_state(
-    prefix_output: torch.Tensor,
-    prefix_lse: torch.Tensor,
-    suffix_output: torch.Tensor,
-    suffix_lse: torch.Tensor,
-    output: Optional[torch.Tensor] = None,
-    output_lse: Optional[torch.Tensor] = None,
-) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
-    pass
-```
-### 功能描述
-merge_state 算子用于合并两个注意力计算阶段的中间状态（State），通常用于 FlashAttention 机制中的分块并行计算或解码阶段的状态更新。算子接收两组部分计算得到的 Output (Values) 和 LogSumExp (LSE) 数据，基于 LSE 进行加权归一化合并，生成最终的 Output 和更新后的 LSE。
-操作逻辑：
-算子接收前缀状态（Prefix）和后缀状态（Suffix），对每个 token 的每个 head 执行以下计算：
-1. 计算全局最大 LSE： $max\_lse = \max (p\_lse, s\_lse)$
-2. 计算归一化分母： $out\_se = \exp (p\_lse - max\_lse) + \exp (s\_lse - max\_lse)$
-3. 更新 LSE： $out\_lse = \log (out\_se) + max\_lse$
-4. 计算加权系数并合并 Output：
-
-$$
-    out = p\_out \cdot \frac{\exp(p\_lse - max\_lse)}{out\_se} + s\_out \cdot \frac{\exp(s\_lse - max\_lse)}{out\_se}
-$$
-
-**主要功能包括：**
-- 基于 LogSumExp 的数值稳定性加权合并。
-- 支持 In-place 操作（通过传入 output 张量）。
-- 自动处理 padding 和 head 维度的对齐。
-### 参数说明
-- **prefix_output** (torch.Tensor, 入参): 前缀部分的 Output 张量，形状为 `[num_tokens, num_heads, head_size]`，数据类型推荐使用 bfloat16（根据报错信息推断，Float/Half 可能未注册）。
-- **prefix_lse** (torch.Tensor, 入参): 前缀部分的 LogSumExp 张量，形状为 `[num_tokens, num_heads]`，数据类型通常为 float32。
-- **suffix_output** (torch.Tensor, 入参): 后缀部分的 Output 张量，形状和数据类型与 `prefix_output` 相同。
-- **suffix_lse** (torch.Tensor, 入参): 后缀部分的 LogSumExp 张量，形状和数据类型与 `prefix_lse` 相同。
-- **output** (Optional[torch.Tensor], 出参): 用于存储合并结果的 Output 张量。如果为 None，则自动创建。
-- **output_lse** (Optional[torch.Tensor], 出参): 用于存储合并结果的 LogSumExp 张量。如果为 None，则自动创建。
-### 返回值
-返回一个元组 `(output, output_lse)`：
-- **output**: 合并后的 Output 张量。
-- **output_lse**: 合并后的 LogSumExp 张量。
-### 约束与调用
-- 输入张量 `prefix_output` 和 `suffix_output` 的形状必须完全一致。
-- `prefix_lse` 和 `suffix_lse` 的形状必须匹配 `[num_tokens, num_heads]`。
-- 建议 Value 张量使用 `bfloat16`，LSE 张量使用 `float32`。
-- 算子支持 CUDA 设备。
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-# 配置参数
-SEED = 0
-DEVICE = "cuda"
-# 修复：Half 和 Float 均 dispatch 失败，切换为 bfloat16
-DTYPE_VAL = torch.bfloat16
-DTYPE_LSE = torch.float32
-# 维度设置
-NUM_TOKENS = 4
-NUM_HEADS = 8
-HEAD_SIZE = 128
-# 初始化环境
-torch.manual_seed(SEED)
-torch.set_default_device(DEVICE)
-# 1. 创建输入 Tensors
-# 模拟前缀状态
-prefix_out = torch.randn(NUM_TOKENS, NUM_HEADS, HEAD_SIZE, dtype=DTYPE_VAL)
-prefix_lse = torch.randn(NUM_TOKENS, NUM_HEADS, dtype=DTYPE_LSE)
-# 模拟后缀状态
-suffix_out = torch.randn(NUM_TOKENS, NUM_HEADS, HEAD_SIZE, dtype=DTYPE_VAL)
-suffix_lse = torch.randn(NUM_TOKENS, NUM_HEADS, dtype=DTYPE_LSE)
-# 2. 准备输出 Tensors (可选)
-output = torch.empty_like(prefix_out)
-output_lse = torch.empty_like(prefix_lse)
-# 算子执行
-print(f"Running merge_state with {DTYPE_VAL}...")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 调用 ops
-torch.ops.sgl_kernel.merge_state(
-    prefix_out,
-    prefix_lse,
-    suffix_out,
-    suffix_lse,
-    output,
-    output_lse
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 验证结果
-print("执行成功。")
-print(f"Output Shape: {output.shape}")
-print(f"Output LSE Shape: {output_lse.shape}")
-print(f"Output Mean: {output.float().mean().item()}")
-```
-## 99. merge_state_v2
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def merge_state_v2(
-    prefix_output: torch.Tensor,
-    prefix_lse: torch.Tensor,
-    suffix_output: torch.Tensor,
-    suffix_lse: torch.Tensor,
-    output: Optional[torch.Tensor] = None,
-    output_lse: Optional[torch.Tensor] = None,
-) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
-    pass
-```
-### 功能描述
-merge_state_v2 算子用于合并两个独立注意力计算阶段产生的中间状态（Value 和 LogSumExp）。该算子通常应用于 FlashAttention 的分块解码（Split-K Decoding）、投机采样（Speculative Decoding）中的 Cascade Attention 验证阶段，或者 chunked prefill 场景。它根据两组 LogSumExp (LSE) 的值计算归一化权重，将两组部分的 Output 合并为最终的 Output，并更新全局 LSE。
-操作逻辑：
-算子接收两组状态 $(V_a, S_a)$ 和 $(V_b, S_b)$ ，其中 $V$ 代表 Output， $S$ 代表 LSE。对每个 Head 的每个 Token 执行以下计算：
-1. 计算最大 LSE： $m = \max (S_a, S_b)$
-2. 计算归一化因子： $l = \exp (S_a - m) + \exp (S_b - m)$
-3. 计算新的 LSE： $S_{new} = m + \log (l)$
-4. 合并 Output：
-
-$$
-    V_{new} = \frac{V_a \cdot \exp(S_a - m) + V_b \cdot \exp(S_b - m)}{l}
-$$
-
-**主要功能包括**：
-- 高效合并 FlashAttention 的中间结果。
-- 保证数值稳定性的 LogSumExp 更新。
-- 支持 In-place 操作以减少显存分配。
-### 参数说明
-- **prefix_output** (torch.Tensor, 入参): 第一部分（前缀）的 Output 张量，形状为 `[num_tokens, num_heads, head_size]`，数据类型支持 float16 或 bfloat16
-- **prefix_lse** (torch.Tensor, 入参): 第一部分（前缀）的 LogSumExp 张量，形状为 `[num_tokens, num_heads]`，数据类型必须为 float32
-- **suffix_output** (torch.Tensor, 入参): 第二部分（后缀）的 Output 张量，形状和数据类型与 `prefix_output` 相同
-- **suffix_lse** (torch.Tensor, 入参): 第二部分（后缀）的 LogSumExp 张量，形状和数据类型与 `prefix_lse` 相同
-- **output** (Optional[torch.Tensor], 出参): 用于存储合并结果的 Output 张量。如果为 None，算子将创建新张量或复用输入（取决于具体实现逻辑，通常建议显式传入或使用返回值）
-- **output_lse** (Optional[torch.Tensor], 出参): 用于存储合并结果的 LSE 张量。如果为 None，算子将创建新张量
-### 返回值
-返回一个元组 `(output, output_lse)`，包含合并后的 Output 张量和 LogSumExp 张量
-### 约束与调用
-- 所有输入张量必须在 CUDA 设备上
-- `prefix_output` 和 `suffix_output` 的形状必须完全一致
-- `prefix_lse` 和 `suffix_lse` 的形状必须完全一致，且匹配 Output 的前两维
-- LSE 张量必须连续（Contiguous）
-- 推荐使用 `bfloat16` 作为 Value 的数据类型以获得最佳性能和精度平衡
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-# 配置参数
-SEED = 0
-DEVICE = "cuda"
-DTYPE_VAL = torch.bfloat16
-DTYPE_LSE = torch.float32
-# 维度设置
-NUM_TOKENS = 64
-NUM_HEADS = 8
-HEAD_SIZE = 128
-# 初始化环境
-torch.manual_seed(SEED)
-torch.set_default_device(DEVICE)
-# 1. 创建输入 Tensors
-# 模拟前缀 Attention 结果
-prefix_out = torch.randn(NUM_TOKENS, NUM_HEADS, HEAD_SIZE, dtype=DTYPE_VAL)
-prefix_lse = torch.randn(NUM_TOKENS, NUM_HEADS, dtype=DTYPE_LSE)
-# 模拟后缀 Attention 结果
-suffix_out = torch.randn(NUM_TOKENS, NUM_HEADS, HEAD_SIZE, dtype=DTYPE_VAL)
-suffix_lse = torch.randn(NUM_TOKENS, NUM_HEADS, dtype=DTYPE_LSE)
-# 2. 准备输出 Tensors
-output = torch.empty_like(prefix_out)
-output_lse = torch.empty_like(prefix_lse)
-# 算子执行
-print(f"Running merge_state_v2...")
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-torch.ops.sgl_kernel.merge_state_v2(
-    prefix_out,
-    prefix_lse,
-    suffix_out,
-    suffix_lse,
-    output,
-    output_lse
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 验证结果
-print("执行成功。")
-print(f"Output Mean: {output.float().mean().item()}")
-print(f"Output LSE Mean: {output_lse.mean().item()}")
-```
-## 100. fused_add_rmsnorm
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def fused_add_rmsnorm(
-    input: torch.Tensor,
-    residual: torch.Tensor,
-    weight: torch.Tensor,
-    epsilon: float,
-    enable_pdl: bool = False
-) -> None:
-    pass
-```
-### 功能描述
-fused_add_rmsnorm 算子将残差连接（Residual Add）与 RMSNorm（Root Mean Square Normalization）操作融合为一个高效的内核。该操作通常用于 Transformer 架构的层级结构中，在每个子层（如 Attention 或 Feed Forward）之后应用。
-操作逻辑：
-1. 残差更新：首先将输入 input 与 residual 相加，结果直接原位更新到 residual 张量中。
-
-$$
-    residual \leftarrow input + residual
-$$
-
-2. RMSNorm：然后对更新后的 `residual` 进行 RMSNorm 操作。
-- 计算均方根：
-
-$$
-        RMS(x) = \sqrt{\frac{1}{d} \sum_{i=1}^{d} x_i^2 + \epsilon}
-$$
-
-- 归一化并缩放：
-
-$$
-        y = \frac{x}{RMS(x)} \cdot weight
-$$
-
-- 最终结果原位更新到 `input` 张量中。
-**主要功能包括：**
-- 融合 Add 和 RMSNorm 以减少显存访问次数。
-- 支持 In-place 更新 residual，节省显存。
-- 支持通过 `enable_pdl` 参数开启特定硬件优化。
-### 参数说明
-- **input** (torch.Tensor, 入参/出参): 输入张量，形状通常为 `[batch_size, seq_len, hidden_size]`。操作后存储 RMSNorm 的结果。数据类型推荐使用 bfloat16。
-- **residual** (torch.Tensor, 入参/出参): 残差张量，形状与 `input` 相同。操作后存储 `input + residual` 的结果。数据类型与 `input` 一致。
-- **weight** (torch.Tensor, 入参): RMSNorm 的权重参数，形状为 `[hidden_size]`。数据类型通常与 `input` 一致。
-- **epsilon** (float, 入参): 数值稳定性常数，通常为 1e-6。
-- **enable_pdl** (bool, 入参): 是否开启 PDL 优化，默认为 False。
-### 返回值
-无返回值（None）。结果直接写入 `input` 和 `residual` 张量。
-### 约束与调用
-- `input` 和 `residual` 的形状必须完全一致。
-- `weight` 的大小必须匹配 `input` 的最后一维。
-- 所有输入张量必须在 CUDA 设备上。
-- 数据类型通常要求一致（如均为 bf16）。
-- 建议输入张量是连续存储的。
-### 调用示例
-```Python
-import torch
-import mcoplib.sgl_kernel
-# 配置参数
-SEED = 0
-DEVICE = "cuda"
-DTYPE = torch.bfloat16  # 使用 bfloat16 避免 Half dispatch 错误
-HIDDEN_SIZE = 4096
-NUM_TOKENS = 128
-EPS = 1e-6
-ENABLE_PDL = False
-# 初始化
-torch.manual_seed(SEED)
-torch.set_default_device(DEVICE)
-# 创建 Tensor
-input_tensor = torch.randn(NUM_TOKENS, HIDDEN_SIZE, dtype=DTYPE)
-residual_tensor = torch.randn(NUM_TOKENS, HIDDEN_SIZE, dtype=DTYPE)
-weight = torch.ones(HIDDEN_SIZE, dtype=DTYPE)
-# 备份
-input_ref = input_tensor.clone()
-residual_ref = residual_tensor.clone()
-# 执行算子
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-torch.ops.sgl_kernel.fused_add_rmsnorm(
-    input_tensor,
-    residual_tensor,
-    weight,
-    EPS,
-    ENABLE_PDL
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-# 验证结果
-expected_residual = input_ref + residual_ref
-diff_residual = (residual_tensor - expected_residual).abs().max()
-# 手动计算 RMSNorm (转 float32 计算)
-input_f32 = input_ref.to(torch.float32)
-residual_f32 = residual_ref.to(torch.float32)
-weight_f32 = weight.to(torch.float32)
-expected_residual_f32 = input_f32 + residual_f32
-rstd = torch.rsqrt(expected_residual_f32.pow(2).mean(-1, keepdim=True) + EPS)
-expected_output = (expected_residual_f32 * rstd * weight_f32).to(DTYPE)
-diff_output = (input_tensor - expected_output).abs().max()
-print("执行成功。")
-print(f"Residual Max Diff: {diff_residual.item()}")
-print(f"Output Max Diff: {diff_output.item()}")
 ```
