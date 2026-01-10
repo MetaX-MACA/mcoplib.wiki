@@ -1498,7 +1498,7 @@ $$
 - $V \in \mathbb{R}^{B \times H_k \times D \times S}$ 是分页值缓存
 - $N$ 是 token 数量，对应代码中的 $\text{num\\_tokens}$
 - $D$ 是隐藏维度，对应代码中的 $\text{hidden\\_size}$
-- $X_{i,j}$ 表示输入张量 $\mathbf{X}$ 中第 $i$ 个 token 对应的第 $j$ 个隐藏维度元素
+- $X_{i, j}$ 表示输入张量 $\mathbf{X}$ 中第 $i$ 个 token 对应的第 $j$ 个隐藏维度元素
     **主要功能包括**：
 - 基于 CUDA 实现张量聚合计算，支持求和与最大值两种核心操作
 - 适配分布式计算场景自动选择向量版或普通版 CUDA 核函数
@@ -1562,7 +1562,7 @@ $$
 - $\text{all\\_reduce\\_sum}(\mathbf{X}) \in \mathbb{R}^N$ 是输出张量（形状为 [num_tokens]）
 - $N$ 是 token 数量，对应代码中的 $\text{num\\_tokens}$
 - $D$ 是隐藏维度，对应代码中的 $\text{hidden\\_size}$
-- $X_{i,j}$ 表示输入张量 $\mathbf{X}$ 中第 $i$ 个 token 对应的第 $j$ 个隐藏维度元素
+- $X_{i, j}$ 表示输入张量 $\mathbf{X}$ 中第 $i$ 个 token 对应的第 $j$ 个隐藏维度元素
     **主要功能包括：**
 - 基于 CUDA 实现张量聚合计算，支持求和的核心规约操作
 - 适配分布式计算场景自动选择向量版或普通版 CUDA 核函数
