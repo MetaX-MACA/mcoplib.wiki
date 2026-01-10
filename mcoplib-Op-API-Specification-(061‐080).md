@@ -1,4 +1,102 @@
-## 61. cutlass_scaled_mm_supports_fp8
+## 61. cutlass_scaled_mm_azp
+### 支持的产品型号
+- Metax C500/C550
+### 接口原型
+```C++
+def cutlass_scaled_mm_azp(
+    out: torch.Tensor,
+    a: torch.Tensor,
+    b: torch.Tensor,
+    a_scales: torch.Tensor,
+    b_scales: torch.Tensor,
+    azp_adj: torch.Tensor,
+    azp: Optional[torch.Tensor],
+    bias: Optional[torch.Tensor]
+) -> None:
+    pass
+```
+### 功能描述
+`cutlass_scaled_mm_azp` 算子基于 Cutlass 库实现带非对称零点（Asymmetric Zero Point, AZP）校正的 INT8 矩阵乘法。该算子用于量化推理场景，支持 per-token 和 per-channel 的动态缩放及零点偏移校正。
+- 计算逻辑：
+    算子计算 $C = \alpha (A \times B) + \beta$ ，并在此基础上应用 AZP 修正项。
+
+$$
+    \text{Out} = \text{ScaledMM}(A, B, \text{scales}) + \text{AZP\\_Correction} + \text{Bias}
+$$
+
+    其中包含针对输入 $A$ （Per-Token）和权重 $B$ （Per-Channel）的零点调整。
+- 主要特性：
+- 输入矩阵为 INT8 类型。
+- 支持 FP32 类型的缩放因子以保证精度。
+- 支持 Int32 类型的零点调整项。
+- 针对 NVIDIA GPU 架构（SM80+）及国产异构卡进行了底层优化。
+### 参数说明
+- **out** (torch.Tensor, 出参): 输出张量，形状为 `[M, N]`，通常为 FP16 或 BF16。
+- **a** (torch.Tensor, 入参): 输入矩阵 A，形状为 `[M, K]`，INT8 类型，行主序。
+- **b** (torch.Tensor, 入参): 输入矩阵 B，形状为 `[K, N]`，INT8 类型，列主序。
+- **a_scales** (torch.Tensor, 入参): A 的缩放因子，形状为 `[M]`，必须为 **Float32**。
+- **b_scales** (torch.Tensor, 入参): B 的缩放因子，形状为 `[N]`，必须为 **Float32**。
+- **azp_adj** (torch.Tensor, 入参): 零点调整项（Per-Channel），形状为 `[N]`，Int32 类型。
+- **azp** (Optional[torch.Tensor], 入参): 零点项（Per-Token），形状为 `[M]`，Int32 类型，可选。
+- **bias** (Optional[torch.Tensor], 入参): 偏置，形状为 `[N]`，类型与 `out` 一致，可选。
+### 返回值
+无返回值，计算结果写入 `out` 张量。
+### 约束与调用
+- 设备限制: 所有 Tensor 必须在 CUDA 设备上。
+- 形状限制:
+- $A$ : `[M, K]`
+- $B$ : `[K, N]`
+- $K$ 维度通常要求 16 字节对齐。
+- 类型限制:
+- `a`, `b`: torch.int8
+- `a_scales`, `b_scales`: torch.float32
+- `azp`, `azp_adj`: torch.int32
+- 内存布局: `b` 矩阵建议为列主序（Column Major），即转置后的连续内存。
+### 调用示例
+```Python
+import torch
+import mcoplib._C
+# 配置
+DEVICE = "cuda"
+M, N, K = 128, 64, 256
+torch.set_default_device(DEVICE)
+# 1. 数据准备
+# A: [M, K], Int8
+a = torch.randint(-128, 127, (M, K), dtype=torch.int8)
+# B: [K, N], Int8, Column Major
+# 先创建 [N, K] 再转置，以满足底层对内存布局的要求
+b_raw = torch.randint(-128, 127, (N, K), dtype=torch.int8)
+b = b_raw.t()
+# 2. Scales (必须是 Float32)
+a_scales = torch.rand(M, dtype=torch.float32) / 100.0
+b_scales = torch.rand(N, dtype=torch.float32) / 100.0
+# 3. AZP 参数 (Int32)
+# azp_adj 对应维度 N
+azp_adj = torch.randint(0, 10, (N,), dtype=torch.int32)
+# azp 对应维度 M
+azp = torch.randint(0, 10, (M,), dtype=torch.int32)
+# 4. Bias & Output
+bias = torch.randn(N, dtype=torch.float16)
+out = torch.zeros((M, N), dtype=torch.float16)
+# 5. 执行
+print(f"Running cutlass_scaled_mm_azp...")
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+torch.ops._C.cutlass_scaled_mm_azp(
+    out,
+    a,
+    b,
+    a_scales,
+    b_scales,
+    azp_adj,
+    azp,
+    bias
+)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+print(f"Output Mean: {out.mean().item():.4f}")
+```
+## 62. cutlass_scaled_mm_supports_fp8
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -55,7 +153,7 @@ if is_fp8_supported:
 else:
     print(">> 当前设备或 CUDA 版本不支持 FP8 加速，回退到 BF16/FP16 路径...")
 ```
-## 62. cutlass_scaled_mm_supports_block_fp8
+## 63. cutlass_scaled_mm_supports_block_fp8
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -103,7 +201,7 @@ else:
     print("Result: Not Supported (False)")
     print("Current hardware or CUDA version does not meet requirements (SM90+ and CUDA 12.0+).")
 ```
-## 63. cutlass_group_gemm_supported
+## 64. cutlass_group_gemm_supported
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -152,7 +250,7 @@ if torch.cuda.is_available():
 else:
     print("未检测到 CUDA 设备。")
 ```
-## 64. cutlass_scaled_mm_supports_fp4
+## 65. cutlass_scaled_mm_supports_fp4
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -211,7 +309,7 @@ if is_supported_sm100:
 else:
     print("FP4 acceleration is not supported on this device/runtime combination.")
 ```
-## 65. gptq_gemm
+## 66. gptq_gemm
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -319,7 +417,7 @@ if torch.cuda.is_available():
     torch.cuda.synchronize()
 print(f"执行成功。Output Shape: {output.shape}")
 ```
-## 66. gptq_shuffle
+## 67. gptq_shuffle
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -410,7 +508,7 @@ if torch.cuda.is_available():
     torch.cuda.synchronize()
 print("执行成功。")
 ```
-## 67. static_scaled_fp8_quant
+## 68. static_scaled_fp8_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -490,7 +588,7 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Output type: {output_tensor.dtype}")
 ```
-## 68. dynamic_scaled_fp8_quant
+## 69. dynamic_scaled_fp8_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -580,7 +678,7 @@ print("执行成功。")
 print(f"Calculated Scale: {scale.item()}")
 print(f"Output type: {output_tensor.dtype}")
 ```
-## 69. dynamic_per_token_scaled_fp8_quant
+## 70. dynamic_per_token_scaled_fp8_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -685,7 +783,7 @@ print("执行成功。")
 print(f"Output type: {output_tensor.dtype}")
 print(f"Scales shape: {scales.shape}")
 ```
-## 70. static_scaled_int8_quant
+## 71. static_scaled_int8_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -772,7 +870,7 @@ print("执行成功。")
 print(f"Output type: {output_tensor.dtype}")
 print(f"Output range: [{output_tensor.min()}, {output_tensor.max()}]")
 ```
-## 71. dynamic_scaled_int8_quant
+## 72. dynamic_scaled_int8_quant
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -877,7 +975,7 @@ print("执行成功。")
 print(f"Output type: {output_tensor.dtype}")
 print(f"Scales shape: {scales.shape}")
 ```
-## 72. selective_scan_fwd
+## 73. selective_scan_fwd
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1031,7 +1129,7 @@ print("执行成功。")
 print(f"Output Mean (in z): {z.mean().item():.4f}")
 print(f"Final State Mean: {ssm_states.mean().item():.4f}")
 ```
-## 73. swap_blocks
+## 74. swap_blocks
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1119,7 +1217,7 @@ print("执行成功。")
 print(f"Diff (Src[0]->Dst[5]): {diff_0_5.item()}")
 print(f"Diff (Src[2]->Dst[1]): {diff_2_1.item()}")
 ```
-## 74. copy_blocks
+## 75. copy_blocks
 ### 支持的产品型号 
 - Metax C500/C550 
 ### 接口原型 
@@ -1217,7 +1315,7 @@ diff_val = (value_caches[0][1] - src_val_backup).abs().sum()
 print(f"Key Copy Diff (L0, 0->5): {diff_key.item():.4f}")
 print(f"Val Copy Diff (L0, 2->1): {diff_val.item():.4f}")
 ```
-## 75. copy_blocks_mla
+## 76. copy_blocks_mla
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1278,7 +1376,7 @@ if diff < 1e-3:
 else:
     print(f"测试失败：差异值为 {diff}")
 ```
-## 76. reshape_and_cache
+## 77. reshape_and_cache
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1418,7 +1516,7 @@ block_offset = slot_idx % BLOCK_SIZE
 print(f"Check Value Cache at Block {block_idx}, Offset {block_offset}:")
 print(value_cache[block_idx, 0, :, block_offset].mean().item())
 ```
-## 77. reshape_and_cache_flash
+## 78. reshape_and_cache_flash
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1576,7 +1674,7 @@ print(f"Check Value Cache at Block {block_idx}, Offset {block_offset}:")
 print(f"Original Value : {original_val:.6f}")
 print(f"Cached Value   : {cached_val:.6f}")
 ```
-## 78. concat_and_cache_mla
+## 79. concat_and_cache_mla
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1675,7 +1773,7 @@ diff = (cached_data - expected_data).abs().sum()
 print("执行成功。")
 print(f"Diff: {diff.item()}")
 ```
-## 79. convert_fp8
+## 80. convert_fp8
 ### 支持的产品型号
 - Metax C500/C550
 ### 接口原型
@@ -1771,132 +1869,4 @@ if torch.cuda.is_available():
 print("执行成功。")
 print(f"Source Mean: {src_fp16.float().mean().item():.4f}")
 print(f"Recovered Mean: {dst_recover.float().mean().item():.4f}")
-```
-## 80. gather_and_maybe_dequant_cache
-### 支持的产品型号
-- Metax C500/C550
-### 接口原型
-```Python
-def gather_and_maybe_dequant_cache(
-    src_cache: torch.Tensor,
-    dst: torch.Tensor,
-    block_table: torch.Tensor,
-    cu_seq_lens: torch.Tensor,
-    batch_size: int,
-    kv_cache_dtype: str,
-    scale: torch.Tensor,
-    seq_starts: Optional[torch.Tensor] = None
-) -> None:
-    pass
-```
-### 功能描述
-`gather_and_maybe_dequant_cache` 算子用于将分散在不同物理显存块（Paged Block）中的 KV Cache 数据聚合（Gather）到连续的显存空间中。在聚合过程中，它支持根据配置将低精度（如 FP8）的缓存数据反量化为高精度（如 FP16/BF16/Float32）数据。
-该算子通常用于大语言模型推理的 Decoding 阶段，将非连续的 Paged KV Cache 重组为连续的 Tensor，以便于后续注意力层（Attention Layer）的高效计算。
-核心逻辑：
-假设当前处理第 $i$ 个序列（Sequence）的第 $j$ 个 Token。
-设 $L$ 为块大小（block_size）， $\gamma$ 为量化缩放因子（scale）。
-1. 目标位置映射：
-    根据累积序列长度 cu_seq_lens，计算该 Token 在目标张量 dst 中的全局线性索引 $pos$ ：
-
-$$
-    pos = \text{cu\\_seq\\_lens}[i] + j
-$$
-
-2. 源物理地址计算：
-    根据 block_table 查找该 Token 所在的物理块 ID ($B_{id}$) 和块内偏移 ($B_{off}$)：
-
-$$
-    B_{id} = \text{block\\_table}[i][\lfloor j / L \rfloor]
-$$
-
-
-
-$$
-    B_{off} = j \pmod L
-$$
-
-3. 数据搬运与反量化：
-    读取源数据并根据 kv_cache_dtype 进行反量化（若需要），写入目标位置：
-
-$$
-    \text{dst}[pos] = \text{Dequant}(\text{src\\_cache}[B_{id}][B_{off}], \gamma)
-$$
-
-**主要功能包括：**
-- Paged Gather：解析 Block Table，将离散显存映射为连续逻辑视图。
-- Online Dequantization：支持 "auto", "fp8", "fp8_e4m3" 模式，在搬运时完成数据类型转换。
-- Layout Agnostic：通过 stride 机制支持 `[num_blocks, block_size, num_heads, head_size]` 等多种内存布局。
-### 参数说明
-- **src_cache** (torch.Tensor, 入参): 源 KV Cache 张量，形状通常为 `[num_blocks, block_size, num_kv_heads, head_size]`。包含所有分散的物理块数据。
-- **dst** (torch.Tensor, 出参): 目标 KV Cache 张量，形状为 `[total_tokens, num_kv_heads, head_size]`。用于存储聚合后的连续数据。
-- **block_table** (torch.Tensor, 入参): 块索引映射表，形状为 `[batch_size, max_blocks_per_seq]`，类型必须为 `int32`。记录了逻辑序列块到物理显存块的映射。
-- **cu_seq_lens** (torch.Tensor, 入参): 累积序列长度张量，形状为 `[batch_size + 1]`，类型必须为 `int32`。`cu_seq_lens[i]` 表示第 $i$ 个序列在 `dst` 中的起始 Offset。
-- **batch_size** (int, 入参): 批次大小，用于计算 Kernel 的 Grid 维度。
-- **kv_cache_dtype** (str, 入参): 指定 KV Cache 的原始存储数据类型。
-- `"auto"`: 根据 Tensor 类型自动决定。
-- `"fp8"` / `"fp8_e4m3"`: 强制视为 FP8 E4M3 类型进行处理。
-- **scale** (torch.Tensor, 入参): 反量化缩放因子。通常为标量，用于将量化数据恢复为高精度数据（`dst = src * scale`）。
-- **seq_starts** (Optional[torch.Tensor], 入参): 可选参数，类型为 `int32`。若提供，表示每个序列在逻辑视图中的起始偏移量（单位为 Token 数），通常用于处理 Sliding Window 或被截断的序列。若不使用，需传入 `None`。
-### 返回值
-无返回值。计算结果直接写入 `dst` 张量。
-### 约束与调用
-- 数据类型：`block_table`, `cu_seq_lens`, `seq_starts` 必须为 `torch.int32`。
-- 设备一致性：所有输入 Tensor 必须位于同一个 CUDA 设备上。
-- 形状匹配：`dst` 的第一维（Token 总数）必须匹配 `cu_seq_lens` 计算出的总长度。`src_cache` 的块容量必须足以覆盖 `block_table` 中的索引。
-- 参数传递：若不使用 `seq_starts`，务必显式传递 `None`，以匹配底层 C++ 签名 `std::optional`。
-### 调用示例
-```Python
-import torch
-import mcoplib._C
-# ================= 配置参数 =================
-BATCH_SIZE = 2
-NUM_BLOCKS = 32
-BLOCK_SIZE = 16
-NUM_KV_HEADS = 8
-HEAD_SIZE = 128
-DEVICE = "cuda"
-DTYPE = torch.float16
-# 初始化环境
-torch.manual_seed(42)
-torch.set_default_device(DEVICE)
-# ================= 数据准备 =================
-# 1. 构造源 Paged KV Cache
-# 形状: [NUM_BLOCKS, BLOCK_SIZE, NUM_KV_HEADS, HEAD_SIZE]
-src_cache = torch.randn((NUM_BLOCKS, BLOCK_SIZE, NUM_KV_HEADS, HEAD_SIZE), dtype=DTYPE)
-# 2. 构造 Block Table (Int32)
-# 假设每个序列使用 2 个 Block
-# Seq 0 -> Block [0, 1], Seq 1 -> Block [2, 3]
-block_table = torch.zeros((BATCH_SIZE, 4), dtype=torch.int32)
-block_table[0, :2] = torch.tensor([0, 1], dtype=torch.int32)
-block_table[1, :2] = torch.tensor([2, 3], dtype=torch.int32)
-# 3. 构造累积序列长度 cu_seq_lens (Int32)
-# Seq 0 长度 20, Seq 1 长度 20 -> 总 Token 数 40
-cu_seq_lens = torch.tensor([0, 20, 40], dtype=torch.int32)
-# 4. 构造目标连续 Tensor
-total_tokens = 40
-dst = torch.zeros((total_tokens, NUM_KV_HEADS, HEAD_SIZE), dtype=DTYPE)
-# 5. 准备其他参数
-scale = torch.tensor([1.0], dtype=torch.float32) # 缩放因子
-kv_type = "auto" # 自动推断类型
-# ================= 算子执行 =================
-print("Running gather_and_maybe_dequant_cache...")
-# 假设算子已注册在 torch.ops._C_cache_ops 命名空间下
-torch.ops._C_cache_ops.gather_and_maybe_dequant_cache(
-    src_cache,
-    dst,
-    block_table,
-    cu_seq_lens,
-    BATCH_SIZE,
-    kv_type,
-    scale,
-    None  # seq_starts 为空时必须传 None
-)
-if torch.cuda.is_available():
-    torch.cuda.synchronize()
-print(">>> 算子执行完毕 <<<")
-# ================= 结果验证 (部分) =================
-# 验证 Seq 0 的第 0 个 Token (位于 Block 0 的 offset 0)
-# Src: Block 0, offset 0 -> Dst: index 0
-diff = (dst[0] - src_cache[0, 0]).abs().sum().item()
-print(f"Token 0 Difference: {diff:.6f}")
 ```
