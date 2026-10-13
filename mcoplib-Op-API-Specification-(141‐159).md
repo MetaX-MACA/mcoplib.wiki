@@ -1,7 +1,11 @@
 ## 141. transfer_kv_all_layer_direct_lf_pf
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 def transfer_kv_all_layer_direct_lf_pf(
     src_ptrs: List[torch.Tensor],
@@ -11,11 +15,15 @@ def transfer_kv_all_layer_direct_lf_pf(
     page_size: int
 ) -> None
 ```
+
 ### 功能描述
+
 该算子是 `transfer_kv_page_first_direct_impl` 的特化封装版本，专门用于执行 **Layer First 到 Page First (LF to PF)** 的数据布局转换与传输。
 具体逻辑如下：
+
 1. **调用路径**：内部直接调用了 `transfer_kv_page_first_direct_impl<true>(..., 0, page_size)`，其中模板参数 `true` 激活了 `IsLf2Pf`（Layer First to Page First）的代码分支。
 2. **核心逻辑**：
+
  - **MLA 判断**：通过检查 `dst_ptrs.size () == 1` 来判断是否为 MLA（Multi-Head Latent Attention）模式。
  - **层数计算**：如果是 MLA，层数等于 `src_ptrs.size ()`；否则等于 `src_ptrs.size () / 2`（暗示非 MLA 模式下 src 包含 K 和 V 两部分层数据）。
  - **遍历与传输**：
@@ -50,6 +58,7 @@ $$
 $$
 
   各变量的维度与含义：
+
 - $\text{src\\_ptrs} \in \mathbb{List}[\mathbb{T}^{*}]$ ：所有层的源 KV 缓存张量列表，每个张量为对应层的 KV 数据，数据类型为 $\mathbb{T}$
 - $\text{dst\\_ptrs} \in \mathbb{List}[\mathbb{T}^{*}]$ ：所有层的目标 KV 缓存张量列表，维度、数据类型与 $\text{src\\_ptrs}$ 一致，用于接收传输后的数据
 - $\text{src\\_indices} \in \mathbb{Z}^{\text{src\\_indices.numel ()}}$ ：源 KV 缓存的位置索引张量，元素为整数类型，用于定位源数据位置
@@ -62,15 +71,21 @@ $$
 - $\text{s\\_index} \in \mathbb{Z}$ ：当前页批次在源 KV 缓存中的起始位置（按页划分后的索引）
 - $\text{d\\_index} \in \mathbb{Z}$ ：当前页批次在目标 KV 缓存中的起始位置（按页划分后的索引）
 - $t$ ：当前页批次内的 token 偏移量，范围为 $0 \leq t < \text{page\\_size}$
+
 ### 参数说明
+
 - **src_ptrs** (const std::vector<at::Tensor>&, 入参): 源 KV Cache 张量列表（Layer First 布局，通常每个元素代表一层）
 - **dst_ptrs** (std::vector<at::Tensor>, 入参/出参): 目标 KV Cache 张量列表（Page First 布局，通常包含 K 和 V 的张量）
 - **src_indices** (const at::Tensor&, 入参): 源数据的页索引张量
 - **dst_indices** (const at::Tensor&, 入参): 目标数据的页索引张量
 - **page_size** (int64_t, 入参): 页大小，用于计算页数和校验索引
+
 ### 返回值
+
 - 无返回值 (void)。计算结果直接写入 `dst_ptrs` 指向的内存中
+
 ### 约束与调用
+
 - 底层校验（继承自实现函数）：
 - `src_indices` 和 `dst_indices` 的元素数量必须相等
 - `page_size` 必须大于 0
@@ -79,7 +94,9 @@ $$
 - 源数据 (`src_ptrs`) 被假定为按层分开的 Vector 结构（Layer First）
 - 目标数据 (`dst_ptrs`) 被假定为紧凑的 Tensor 结构，通过 `select` 操作访问特定层（Page First）
 - 参数传递：调用底层实现时，`layer_id` 被硬编码为 `0`
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -141,9 +158,13 @@ print(f"Dest Fused Tensor Shape:       {dst_fused.shape}")
 print(f"Source Indices Shape:          {src_indices.shape}")
 ```
 ## 142. store_kv_cache
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def store_kv_cache(
     k_cache: torch.Tensor,
@@ -153,10 +174,13 @@ def store_kv_cache(
     v: torch.Tensor
 ) -> None
 ```
+
 ### 功能描述
+
 store_kv_cache 算子用于将输入的 Key (k) 和 Value (v) 张量根据给定的索引位置 (out_loc) 存储到预分配的 KV 缓存（k_cache 和 v_cache）中。该算子通过 CUDA kernel 并行处理内存拷贝，支持高效的非连续缓存更新，是 LLM 推理框架中处理 KV Cache 动态存储的核心操作。
+
 - 计算公式：
-  对于键缓存与输入键张量的元素，满足：
+	对于键缓存与输入键张量的元素，满足：
 
 $$
   \text{k\\_cache}[b, \text{out\\_loc}[b] + s, h, c] = \text{k}[b, s, h, c]
@@ -169,6 +193,7 @@ $$
 $$
 
   各变量的维度与含义：
+
 - $\text{k\\_cache} \in \mathbb{T}^{M \times L \times H \times C}$ ：键缓存张量，数据类型为 $\mathbb{T}$ ，维度为[batch 数, 缓存最大序列长度, 注意力头数, 单头维度]
 - $\text{v\\_cache} \in \mathbb{T}^{M \times L \times H \times C}$ ：值缓存张量，数据类型与 $\text{k\\_cache}$ 一致，维度与 $\text{k\\_cache}$ 相同
 - $\text{out\\_loc} \in \mathbb{Z}^M$ ：每个 batch 在缓存中的起始序列位置张量，维度为[batch 数]
@@ -183,15 +208,21 @@ $$
 - $S$ ：当前输入序列的长度（ $\text{k.size (1)} = S$ ）
 - $H$ ：注意力头的数量（ $\text{k\\_cache.size (2)} = \text{k.size (2)} = H$ ）
 - $C$ ：每个注意力头的维度（ $\text{k\\_cache.size (3)} = \text{k.size (3)} = C$ ）
+
 ### 参数说明
+
 - **k_cache** (torch.Tensor, 入参/出参): 全局 Key 缓存张量，形状通常为 [max_tokens, num_heads, head_size]
 - **v_cache** (torch.Tensor, 入参/出参): 全局 Value 缓存张量，形状与 k_cache 一致
 - **out_loc** (torch.Tensor, 入参): 一维整数张量（int32 或 int64），包含了当前输入 token 在缓存中对应的存储索引位置
 - **k** (torch.Tensor, 入参): 待存储的新 Key 张量
 - **v** (torch.Tensor, 入参): 待存储的新 Value 张量
+
 ### 返回值
+
 无返回值，计算结果直接写入 k_cache 和 v_cache 张量对应的内存地址中
+
 ### 约束与调用
+
 - 所有输入张量（k_cache, v_cache, out_loc, k, v）必须位于 CUDA 设备上
 - out_loc 必须是 1D 连续张量，且数据类型必须为 int32 或 int64
 - k 和 v 的最后一维字节数（size_bytes）必须至少能被 128 整除，以满足算子的内存访问粒度要求
@@ -199,7 +230,9 @@ $$
 - k_cache 和 v_cache 必须具有相同的形状和步长
 - k 的 head size 必须与 k_cache 的 head size 一致
 - 支持的数据类型：float16, bfloat16, float32
+
 ### 调用示例
+
 ```python
 import torch
 # 1. 基础配置
@@ -234,9 +267,13 @@ print(f"Original K snippet: {k[0, :4].tolist()}")
 print("="*40)
 ```
 ## 143. apply_token_bitmask_inplace_cuda
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def apply_token_bitmask_inplace_cuda(
     logits: torch.Tensor,
@@ -244,10 +281,13 @@ def apply_token_bitmask_inplace_cuda(
     indices: Optional[torch.Tensor] = None
 ) -> None
 ```
+
 ### 功能描述
+
 apply_token_bitmask_inplace_cuda 算子实现了基于位掩码（bitmask）的 Logits 原地屏蔽操作。该算子根据 bitmask 中对应位的状态（0 或 1），将 logits 张量中非法 token 的分值原地修改为负无穷（-INFINITY）。这种操作通过位运算（Bitwise operations）高效地实现了对词表（Vocabulary）的大规模并行过滤，常用于大语言模型推理中的受限解码（Grammar-guided decoding）或结构化输出约束。
+
 - 计算公式：
-  对于 logits 张量中位置为 $(b, t, v)$ 的元素，依据 bitmask 张量对应位的取值做 inplace 修改：
+	对于 logits 张量中位置为 $(b, t, v)$ 的元素，依据 bitmask 张量对应位的取值做 inplace 修改：
 
 $$
   \text{logits}[b, t, v] = 
@@ -264,6 +304,7 @@ $$
 $$
 
   各变量的维度与含义：
+
 - $\text{logits} \in \mathbb{T}^{B \times T \times V}$ ：待掩码处理的 logits 张量（inplace 修改），数据类型为 $\mathbb{T}$ （float/half 等），维度为[批量数, 序列长度, 词表大小]
 - $\text{bitmask} \in \mathbb{U}^{B \times T \times \lceil V / K \rceil}$ ：掩码张量，数据类型为无符号整数 $\mathbb{U}$ ，每个元素存储 $K$ 位掩码，维度为[批量数, 序列长度, $\lceil V / K \rceil$]
 - $\text{indices}$ （可选） $\in \mathbb{Z}^{B \times T}$ ：指定待处理位置的索引张量，维度与 $\text{logits}$ 前两维匹配
@@ -275,19 +316,27 @@ $$
 - $v$ ：词表索引，范围为 $0 \leq v < V$
 - $S_{BT}$ ： $\text{logits}$ 在批量维度的步长，即 $S_{BT} = T \times S_{TV}$
 - $S_{TV}$ ： $\text{logits}$ 在序列维度的步长（词表维度的内存步长，满足 $S_{TV} \geq V$ ）
+
 ### 参数说明
+
 - **logits** (torch.Tensor, 入参/出参): 输入的原始得分张量（通常为 2D），计算完成后，被屏蔽位置的值会被原地替换为负无穷
 - **bitmask** (torch.Tensor, 入参): 位掩码张量，数据类型必须为 int32。每个 int32 元素包含 32 个 token 的掩码位
 - **indices** (torch.Tensor, 可选入参): 索引张量，数据类型为 int32。若提供，算子将仅根据索引对指定的行应用掩码；若为 None，则顺序处理所有行
+
 ### 返回值
+
 无返回值，计算结果直接写入 logits 张量中
+
 ### 约束与调用
+
 - 所有张量必须位于 CUDA 设备上
 - logits 和 bitmask 必须是连续张量（contiguous）
 - bitmask 的数据类型必须为 int32
 - logits 的词表维度（vocab_size）应与 bitmask 提供的总位数匹配
 - 支持的数据类型：float16, bfloat16, float32
+
 ### 调用示例
+
 ```python
 import torch
 # 1. 基础配置
@@ -329,9 +378,13 @@ except RuntimeError as e:
 print("="*40)
 ```
 ## 144. causal_conv1d_update
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 def causal_conv1d_update(
     x: torch.Tensor,
@@ -344,59 +397,51 @@ def causal_conv1d_update(
     pad_slot_id: int = 0
 ) -> None
 ```
+
 ### 功能描述
-causal_conv1d_update 实现了**因果一维卷积的状态更新操作**，主要用于序列模型中因果卷积的状态维护：结合输入、卷积状态、权重（及可选偏置）完成计算，支持 SiLU 激活（可选），同时处理缓存序列长度、卷积状态索引与填充槽位，实现因果卷积过程中状态的高效更新。
+
+causal_conv1d_update 实现了因果一维卷积的状态更新操作，主要用于序列模型中因果卷积的状态维护：结合输入、卷积状态、权重（及可选偏置）完成计算，支持 SiLU 激活（可选），同时处理缓存序列长度、卷积状态索引与填充槽位，实现因果卷积过程中状态的高效更新。
+
 - 计算公式：
 
-$$
-  \text{ConvOut}(x) = \text{Conv1d}_{\text{causal}}(x, \text{conv\\_state}_{\text{prev}}, W) + b \quad (\text{若} \ bias\_ \text{存在})
-$$
+$$ \text{ConvOut}[x] = \text{Conv1dcausal}[x, \text{convstateprev}, W] + b \quad (\text{若 bias 存在}) $$
 
+$$ \text{ConvOutact}[x] = \text{SiLU}[\text{ConvOut}[x]] \quad (\text{若 siluactivation}=True) $$
 
+$$ \text{ConvOutact}[x] = \text{ConvOut}[x] \quad (\text{否则}) $$
 
-$$
-  \text{ConvOut}_{\text{act}}(x) =
-  \begin{cases}
-  \text{SiLU}(\text{ConvOut}(x)) & \text{若} \ \text{silu\\_activation} = \text{True} \\
-  \text{ConvOut}(x) & \text{否则}
-  \end{cases}
-$$
+$$ \text{convstatecurr} = \text{UpdateState}[\text{convstateprev}, \text{ConvOutact}[x], \text{convstateindices}, \text{cacheseqlen}, \text{padslotid}] $$
 
-  
+其中各变量的维度与含义：
 
-$$
-  \text{conv\\_state}_{\text{curr}} = \text{UpdateState}(\text{conv\\_state}_{\text{prev}}, \text{ConvOut}_{\text{act}}(x), \text{conv\\_state\\_indices}, \text{cache\\_seqlen}, \text{pad\\_slot\\_id})
-$$
+- `x` ：输入张量，形状为 `[B, C, L]`，其中 `B` 为批量大小，`C` 为通道数，`L` 为输入序列长度
+- `convstateprev` ：更新前的卷积状态张量，形状为 `[B, C, K]`，其中 `K` 为因果卷积核大小
+- `convstatecurr` ：更新后的卷积状态张量（覆盖原 conv_state），形状为 `[B, C, K]`
+- `W` ：因果一维卷积权重张量，形状为 `[Cout, C, K]`，其中 `Cout` 为输出通道数（通常 `Cout = C`）
+- `b` ：可选偏置张量（仅当 `bias_` 存在时参与计算），形状为 `[Cout]`
+- `SiLU[z] = z * sigma[z]` ：Sigmoid Linear Unit 激活函数，`sigma[·]` 为 Sigmoid 函数
+- `siluactivation` ：是否启用 SiLU 激活函数的布尔标识，取值为 True 或 False
+- `cacheseqlen` （可选）：批量中每个样本的缓存序列长度张量，形状为 `[B]`
+- `convstateindices` （可选）：卷积状态更新的索引张量，用于定位状态更新位置，形状为 `[B, K]`
+- `padslotid` ：填充槽位标识，用于修正填充位置的缓存序列长度和状态索引取值
+- `Conv1dcausal[·]` ：因果一维卷积操作，输出仅依赖当前及之前的输入和卷积状态
+- `UpdateState[·]` ：卷积状态更新函数，根据激活后输出、索引、缓存长度和填充槽位更新卷积状态
 
-  其中各变量的维度与含义：
-- $x \in \mathbb{R}^{B \times C \times L}$ ：输入张量， $B$ 为批量大小， $C$ 为通道数， $L$ 为输入序列长度
-- $\text{conv\\_state}_{\text{prev}} \in \mathbb{R}^{B \times C \times K}$ ：更新前的卷积状态张量， $K$ 为因果卷积核大小
-- $\text{conv\\_state}_{\text{curr}} \in \mathbb{R}^{B \times C \times K}$ ：更新后的卷积状态张量（覆盖原 conv_state）
-- $W \in \mathbb{R}^{C_{\text{out}} \times C \times K}$ ：因果一维卷积权重张量， $C_{\text{out}}$ 为输出通道数（通常 $C_{\text{out}}=C$ ）
-- $b \in \mathbb{R}^{C_{\text{out}}}$ ：可选偏置张量（仅当 $bias\_$ 存在时参与计算）
-- $\text{SiLU}(z) = z \cdot \sigma (z)$ ：Sigmoid Linear Unit 激活函数， $\sigma (\cdot)$ 为 Sigmoid 函数
-- $\text{silu\\_activation} \in \{True, False\}$ ：是否启用 SiLU 激活函数的布尔标识
-- $\text{cache\\_seqlen} \in \mathbb{Z}^{B}$ （可选）：批量中每个样本的缓存序列长度张量
-- $\text{conv\\_state\\_indices} \in \mathbb{Z}^{B \times K}$ （可选）：卷积状态更新的索引张量，用于定位状态更新位置
-- $\text{pad\\_slot\\_id} \in \mathbb{Z}$ ：填充槽位标识，用于修正填充位置的缓存序列长度和状态索引取值
-- $\text{Conv1d}_{\text{causal}}(\cdot)$ ：因果一维卷积操作，输出仅依赖当前及之前的输入和卷积状态
-- $\text{UpdateState}(\cdot)$ ：卷积状态更新函数，根据激活后输出、索引、缓存长度和填充槽位更新卷积状态
-  补充单样本维度的状态更新细节公式：
+补充单样本维度的状态更新细节公式：
 
-$$
-  \text{conv\\_state}[i, c, k] =
-  \begin{cases}
-  \text{ConvOut}_{\text{act}}[i, c, l] & \text{若} \ k = (\text{cache\\_seqlen}[i] + l) \mod K \\
-  \text{conv\\_state}[i, c, k] & \text{否则}
-  \end{cases}
-$$
+$$ \text{convstate}[i, c, k] = \text{ConvOutact}[i, c, l] \quad (\text{若} \; k = (\text{cacheseqlen}[i] + l) \bmod K) $$
 
-  其中：
-- $i \in [0, B-1]$ ：批量索引
-- $c \in [0, C-1]$ ：通道索引
-- $k \in [0, K-1]$ ：卷积核维度索引
-- $l \in [0, L-1]$ ：输入序列维度索引
+$$ \text{convstate}[i, c, k] = \text{convstate}[i, c, k] \quad (\text{否则}) $$
+
+其中：
+
+- `i` ：批量索引，范围为 `0 <= i < B`
+- `c` ：通道索引，范围为 `0 <= c < C`
+- `k` ：卷积核维度索引，范围为 `0 <= k < K`
+- `l` ：输入序列维度索引，范围为 `0 <= l < L`
+
 ### 参数说明
+
 - **x** (at::Tensor, 入参): 参与因果一维卷积计算的输入张量
 - **conv_state** (at::Tensor, 入参/出参): 卷积状态张量，存储因果卷积的状态信息，计算后会被更新
 - **weight** (at::Tensor, 入参): 因果一维卷积的计算权重张量
@@ -405,13 +450,19 @@ $$
 - **cache_seqlen_** (std::optional<at::Tensor>, 入参): 可选缓存序列长度张量，记录缓存对应的序列长度信息
 - **conv_state_indices_** (std::optional<at::Tensor>, 入参): 可选卷积状态索引张量，用于定位卷积状态的目标位置
 - **pad_slot_id** (int64_t, 入参): 填充槽位标识，用于处理缓存/状态中的填充位置
+
 ### 返回值
+
 无返回值，变换结果直接写入输出张量中
+
 ### 约束与调用
+
 - 所有张量必须部署在 CUDA 设备上
-- 若提供`bias_`/`cache_seqlen_`/`conv_state_indices_`，其维度、数据类型需与其他张量匹配
+- 若提供 `bias_` / `cache_seqlen_` / `conv_state_indices_`，其维度、数据类型需与其他张量匹配
 - 支持的数据类型：兼容 float16、bfloat16、float32（需与实际计算场景适配）
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -420,7 +471,7 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 bs = 2 
 C = 256  # dim
 K = 4    # width (卷积核大小)
-pad_slot_id = -1 # 通常默认为 -1 或具体索引
+pad_slot_id = -1
 silu_activation = True 
 x = torch.randn(bs, C, 1, dtype=torch.float32, device=device)
 weight = torch.randn(C, K, dtype=torch.float32, device=device)
@@ -441,10 +492,15 @@ torch.ops.sgl_kernel.causal_conv1d_update(
 )
 print("Computation completed successfully!")
 ```
+
 ## 145. causal_conv1d_fwd
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 def causal_conv1d_fwd(
     x: torch.Tensor,
@@ -458,66 +514,54 @@ def causal_conv1d_fwd(
     pad_slot_id: int = 0
 ) -> None
 ```
+
 ### 功能描述
-causal_conv1d_fwd 算子实现**因果一维卷积的前向计算**，适用于时序类任务（如 Transformer 模型）。它在卷积过程中保证“因果性”（不利用未来时序的信息），同时集成了卷积状态缓存（conv_states）、初始状态标识（has_initial_state）、可选 SiLU 激活等逻辑，还支持缓存索引管理与填充槽位处理，减少时序任务中卷积计算的冗余操作，提升效率。
+
+causal_conv1d_fwd 算子实现因果一维卷积的前向计算，适用于时序类任务（如 Transformer 模型）。它在卷积过程中保证因果性（不利用未来时序的信息），同时集成了卷积状态缓存（conv_states）、初始状态标识（has_initial_state）、可选 SiLU 激活等逻辑，还支持缓存索引管理与填充槽位处理，减少时序任务中卷积计算的冗余操作，提升效率。
+
 - 计算公式：
 
-$$
-  d\text{ConvOut} = 
-  \begin{cases}
-  d\text{ConvOut}_{\text{act}} \cdot \left( \sigma(z) + z \cdot \sigma(z) \cdot (1 - \sigma(z)) \right) & \text{若} \ \text{silu\\_activation} = \text{True} \\
-  d\text{ConvOut}_{\text{act}} & \text{否则}
-  \end{cases}
-$$
+$$ d\text{ConvOut} = d\text{ConvOutact} \cdot (\text{sigma}[z] + z \cdot \text{sigma}[z] \cdot (1 - \text{sigma}[z])) \quad (\text{若 siluactivation}=True) $$
 
-  其中 $z = \text{ConvOut}(x)$ ， $\sigma (\cdot)$ 为 Sigmoid 函数， $d\text{ConvOut}_{\text{act}}$ 为激活后输出的上游梯度。
+$$ d\text{ConvOut} = d\text{ConvOutact} \quad (\text{否则}) $$
 
-$$
-  dW = \sum_{b=0}^{B-1} \sum_{t=0}^{L-1} d\text{ConvOut}[b, t, :] \otimes x[b, t-K+1:t+1, :]
-$$
+其中 `z = ConvOut[x]`，`sigma[·]` 为 Sigmoid 函数，`dConvOutact` 为激活后输出的上游梯度。
 
-  
+$$ dW = \sum_{b=0}^{B-1} \sum_{t=0}^{L-1} d\text{ConvOut}[b, t, :] \otimes x[b, t-K+1:t+1, :] $$
 
-$$
-  db = \sum_{b=0}^{B-1} \sum_{t=0}^{L-1} d\text{ConvOut}[b, t, :] \quad (\text{若} \ bias\_ \text{存在})
-$$
+$$ db = \sum_{b=0}^{B-1} \sum_{t=0}^{L-1} d\text{ConvOut}[b, t, :] \quad (\text{若 bias 存在}) $$
 
-  
+$$ dx[b, t, :] = \sum_{k=0}^{K-1} \sum_{cout=0}^{Cout-1} d\text{ConvOut}[b, t+k, cout] \cdot W[cout, k, :] $$
 
-$$
-  dx[b, t, :] = \sum_{k=0}^{K-1} \sum_{c_{\text{out}}=0}^{C_{\text{out}}-1} d\text{ConvOut}[b, t+k, c_{\text{out}}] \cdot W[c_{\text{out}}, k, :]
-$$
+$$ d\text{convstates}[b, k, :] = \sum_{cout=0}^{Cout-1} d\text{ConvOut}[b, 0, cout] \cdot W[cout, K-1-k, :] \quad (\text{若} \; t-k < 0) $$
 
-  
+其中各变量的维度与含义：
 
-$$
-  d\text{conv\\_states}[b, k, :] = \sum_{c_{\text{out}}=0}^{C_{\text{out}}-1} d\text{ConvOut}[b, 0, c_{\text{out}}] \cdot W[c_{\text{out}}, K-1-k, :] \quad (\text{若} \ t-k < 0)
-$$
+- `dx` ：输入张量 `x` 的梯度，与 `x` 维度一致，形状为 `[B, Cin, L]`，其中 `B` 为批量大小，`Cin` 为输入通道数，`L` 为输入序列长度
+- `dW` ：权重张量 `W` 的梯度，与 `W` 维度一致，形状为 `[Cout, Cin, K]`，其中 `Cout` 为输出通道数，`K` 为因果卷积核大小
+- `db` ：偏置张量 `b` 的梯度（仅当 `bias_` 存在时计算），形状为 `[Cout]`
+- `dConvOut` ：卷积输出（未激活）的梯度，形状为 `[B, L, Cout]`
+- `dConvOutact` ：激活后卷积输出的梯度，为反向传播的上游梯度，形状为 `[B, L, Cout]`
+- `dconvstates` ：卷积状态张量的梯度，与 `conv_states` 维度一致，形状为 `[B, Cin, K]`
+- `x` ：前向传播的输入张量，形状为 `[B, Cin, L]`
+- `W` ：前向传播的卷积权重张量，形状为 `[Cout, Cin, K]`
+- `b` ：前向传播的可选偏置张量，形状为 `[Cout]`
+- `siluactivation` ：前向传播是否启用 SiLU 激活的布尔标识
+- `sigma[z] = 1 / (1 + e^{-z})` ：Sigmoid 激活函数，`z` 为实数
+- `⊗` ：互相关运算（卷积反向传播的核心运算）
+- `B` ：批量大小，取值范围 `B >= 1`
+- `Cin` ：输入通道数，取值范围 `Cin >= 1`
+- `Cout` ：输出通道数，通常 `Cout = Cin`
+- `K` ：因果卷积核大小，取值范围 `K >= 1`
+- `L` ：输入序列长度，取值范围 `L >= 1`
+- `b` ：批量索引，范围为 `0 <= b < B`
+- `t` ：序列长度索引，范围为 `0 <= t < L`
+- `k` ：卷积核维度索引，范围为 `0 <= k < K`
+- `cin` ：输入通道索引，范围为 `0 <= cin < Cin`
+- `cout` ：输出通道索引，范围为 `0 <= cout < Cout`
 
-  其中各变量的维度与含义：
-- $dx \in \mathbb{R}^{B \times C_{\text{in}} \times L}$ ：输入张量 $x$ 的梯度，与 $x$ 维度一致， $B$ 为批量大小， $C_{\text{in}}$ 为输入通道数， $L$ 为输入序列长度
-- $dW \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}} \times K}$ ：权重张量 $W$ 的梯度，与 $W$ 维度一致， $C_{\text{out}}$ 为输出通道数， $K$ 为因果卷积核大小
-- $db \in \mathbb{R}^{C_{\text{out}}}$ ：偏置张量 $b$ 的梯度（仅当 $bias\_$ 存在时计算），与 $b$ 维度一致
-- $d\text{ConvOut} \in \mathbb{R}^{B \times L \times C_{\text{out}}}$ ：卷积输出（未激活）的梯度
-- $d\text{ConvOut}_{\text{act}} \in \mathbb{R}^{B \times L \times C_{\text{out}}}$ ：激活后卷积输出的梯度，为反向传播的上游梯度
-- $d\text{conv\\_states} \in \mathbb{R}^{B \times C_{\text{in}} \times K}$ ：卷积状态张量的梯度，与 $\text{conv\\_states}$ 维度一致
-- $x \in \mathbb{R}^{B \times C_{\text{in}} \times L}$ ：前向传播的输入张量
-- $W \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}} \times K}$ ：前向传播的卷积权重张量
-- $b \in \mathbb{R}^{C_{\text{out}}}$ ：前向传播的可选偏置张量
-- $\text{silu\\_activation} \in \{True, False\}$ ：前向传播是否启用 SiLU 激活的布尔标识
-- $\sigma (z) = \frac{1}{1 + e^{-z}}$ ：Sigmoid 激活函数， $z \in \mathbb{R}$
-- $\otimes$ ：互相关运算（卷积反向传播的核心运算）
-- $B$ ：批量大小，取值范围 $B \geq 1$
-- $C_{\text{in}}$ ：输入通道数，取值范围 $C_{\text{in}} \geq 1$
-- $C_{\text{out}}$ ：输出通道数，通常 $C_{\text{out}} = C_{\text{in}}$
-- $K$ ：因果卷积核大小，取值范围 $K \geq 1$
-- $L$ ：输入序列长度，取值范围 $L \geq 1$
-- $b \in [0, B-1]$ ：批量索引
-- $t \in [0, L-1]$ ：序列长度索引
-- $k \in [0, K-1]$ ：卷积核维度索引
-- $c_{\text{in}} \in [0, C_{\text{in}}-1]$ ：输入通道索引
-- $c_{\text{out}} \in [0, C_{\text{out}}-1]$ ：输出通道索引
 ### 参数说明
+
 - **x** (at::Tensor, 入参): 因果卷积的输入数据张量
 - **weight** (at::Tensor, 入参): 卷积核对应的权重张量
 - **bias_** (std::optional<at::Tensor>, 入参): 可选的卷积偏置张量
@@ -527,14 +571,20 @@ $$
 - **has_initial_state** (std::optional<at::Tensor>, 入参): 可选的标识张量，指示是否存在初始卷积状态
 - **silu_activation** (bool, 入参): 是否在卷积后启用 SiLU 激活函数
 - **pad_slot_id** (int64_t, 入参): 填充槽位的 ID，用于处理缓存中的填充区域
+
 ### 返回值
+
 无返回值，变换结果直接写入输出张量中
+
 ### 约束与调用
+
 - 所有参与计算的张量（若存在）必须部署在 CUDA 设备上
 - conv_states（若使用）需满足因果卷积的状态缓存形状要求（与输入、卷积核维度匹配）
 - query_start_loc（若使用）的取值需处于合法的时序范围之内
 - 支持的数据类型：float16、bfloat16、float32
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -554,22 +604,18 @@ x = torch.randn(
     batch_size, C_in, L, 
     dtype=torch.float32, device=device, requires_grad=False
 )
-# 这是一个 depthwise 卷积操作，输入通道和输出通道通常是一致的
 weight = torch.randn(
-    C_out, K,  # 形状改为 (128, 16)
+    C_out, K,
     dtype=torch.float32, device=device, requires_grad=False
 )
-# 可选偏置
 bias = torch.randn(
     C_out,
     dtype=torch.float32, device=device, requires_grad=False
 )
-# 形状应为 (batch_size, dim, kernel_size)
 conv_states = torch.randn(
     batch_size, C_in, K,
     dtype=torch.float32, device=device, requires_grad=False
 )
-# 非必要的可选参数
 query_start_loc = None
 cache_indices = None
 has_initial_state = None
@@ -585,16 +631,20 @@ torch.ops.sgl_kernel.causal_conv1d_fwd(
     silu_activation=silu_activation,
     pad_slot_id=pad_slot_id
 )
-# 输出结果
 print("causal_conv1d_fwd computation completed successfully!")
 print(f"Input tensor x shape: {x.shape}")
 print(f"Conv weight tensor shape: {weight.shape}")
 print(f"Conv states tensor shape: {conv_states.shape}")
 ```
+
 ## 146. fused_mla_RMS_rotary_emb
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 def fused_mla_RMS_rotary_emb(
     q: torch.Tensor,
@@ -610,58 +660,67 @@ def fused_mla_RMS_rotary_emb(
     qk_nope_head_dim: int
 ) -> int
 ```
+
 ### 功能描述
-融合多项操作：对输入张量`q`执行旋转位置编码（rotary_emb），对`latent_cache`执行 RMS 归一化，更新`latent_cache`与`kv_a`，最后再对`latent_cache`执行旋转位置编码。
+
+融合多项操作：对输入张量 `q` 执行旋转位置编码（rotary_emb），对 `latent_cache` 执行 RMS 归一化，更新 `latent_cache` 与 `kv_a`，最后再对 `latent_cache` 执行旋转位置编码。
+
 - 计算公式：
 
-$$
-  \begin{align*}
-  &\text{latent\\_cache}_{norm} = \text{norm\\_weight} \odot \frac{\text{latent\\_cache}_{:,0:kv\_lora\_rank}}{\sqrt{\frac{1}{\text{kv\\_lora\\_rank}} \sum_{i=0}^{\text{kv\\_lora\\_rank}-1} \text{latent\\_cache}_{:,i}^2 + \epsilon}} \\
-  &\text{q}_{rope} = \text{RoPE}(\text{q}_{:,:,\text{qk\\_nope\\_head\\_dim}:}, \cos\_\sin\_\text{cache}, \text{positions}) \\
-  &\text{latent\\_cache}_{update} = [\text{latent\\_cache}_{norm} + \text{kv}_a, \text{latent\\_cache}_{:,\text{kv\\_lora\\_rank}:}] \\
-  &\text{latent\\_cache}_{final} = \text{RoPE}(\text{latent\\_cache}_{update}, \cos\_\sin\_\text{cache}, \text{positions})
-  \end{align*}
-$$
+$$ \text{latentcachenorm} = \text{normweight} \odot \frac{\text{latentcache}[:, 0:\text{kvlorarank}]}{\sqrt{\frac{1}{\text{kvlorarank}} \sum_{i=0}^{\text{kvlorarank}-1} \text{latentcache}[:, i]^{2} + \epsilon}} $$
 
-  其中：
-- $\text{latent\\_cache} \in \mathbb{R}^{q\_len \times (\text{kv\\_lora\\_rank} + \text{qk\\_rope\\_head\\_dim})}$ 是缓存张量，dtype=bf16
-- $\text{norm\\_weight} \in \mathbb{R}^{\text{kv\\_lora\\_rank}}$ 是 RMS 归一化权重，dtype=bf16
-- $\text{q} \in \mathbb{R}^{q\_len \times \text{num\\_local\\_heads} \times (\text{qk\\_nope\\_head\\_dim} + \text{qk\\_rope\\_head\\_dim})}$ 是查询张量，dtype=bf16
-- $\text{kv}_a \in \mathbb{R}^{q\_len \times \text{kv\\_lora\\_rank}}$ 是待更新张量，dtype=bf16
-- $\cos\_\sin\_\text{cache} \in \mathbb{R}^{\text{max} \times \text{qk\\_rope\\_head\\_dim}}$ 是 RoPE 的 cos/sin 缓存，dtype=float
-- $\text{positions} \in \mathbb{Z}^{bs}$ 是位置索引张量，dtype=int64
-- $\text{RoPE}(\cdot)$ 是旋转位置编码函数，定义为：
+$$ \text{qrope} = \text{RoPE}[\text{q}[:, :, \text{qknopeheaddim}:], \text{cossincache}, \text{positions}] $$
 
-$$
-    \begin{cases}
-    x_{rot,i} = x_i \cdot \cos(\theta_{pos,i}) - x_{i+\frac{d}{2}} \cdot \sin(\theta_{pos,i}) \\
-    x_{rot,i+\frac{d}{2}} = x_i \cdot \sin(\theta_{pos,i}) + x_{i+\frac{d}{2}} \cdot \cos(\theta_{pos,i})
-    \end{cases}
-$$
+$$ \text{latentcacheupdate} = [\text{latentcachenorm} + \text{kva}, \text{latentcache}[:, \text{kvlorarank}:]] $$
 
-    其中 $d=\text{qk\\_rope\\_head\\_dim}$ ， $\theta_{pos, i} = \cos\_\sin\_\text{cache}[\text{positions}[b], i]$ （ $b$ 为 batch 索引）
-- $\epsilon$ 是 RMS 归一化的数值稳定性参数（默认极小正值）
-- $q\_len$ 是序列长度， $\text{num\\_local\\_heads}$ 是本地注意力头数， $\text{kv\\_lora\\_rank}$ 是 LoRA 秩， $\text{qk\\_rope\\_head\\_dim}$ 是启用 RoPE 的头维度， $\text{qk\\_nope\\_head\\_dim}$ 是不启用 RoPE 的头维度
-- $\odot$ 表示逐元素乘法， $[:, a: b]$ 表示张量沿第二维度取 $a$ 到 $b$ 的切片， $+$ 表示逐元素加法
+$$ \text{latentcachefinal} = \text{RoPE}[\text{latentcacheupdate}, \text{cossincache}, \text{positions}] $$
+
+其中：
+
+- `latentcache` ：缓存张量，形状为 $[qlen, \text{kvlorarank} + \text{qkropeheaddim}]$，dtype=bf16
+- `normweight` ：RMS 归一化权重，形状为 $[\text{kvlorarank}]$，dtype=bf16
+- `q` ：查询张量，形状为 $[qlen, \text{numlocalheads}, \text{qknopeheaddim} + \text{qkropeheaddim}]$，dtype=bf16
+- `kva` ：待更新张量，形状为 $[qlen, \text{kvlorarank}]$，dtype=bf16
+- `cossincache` ：RoPE 的 cos/sin 缓存，形状为 $[\text{max}, \text{qkropeheaddim}]$，dtype=float
+- `positions` ：位置索引张量，形状为 $[bs]$，dtype=int64
+- $\text{RoPE}[\cdot]$ ：旋转位置编码函数，定义为：
+
+$$ x_{rot,i} = x_i \cdot \cos[\theta_{pos,i}] - x_{i+d/2} \cdot \sin[\theta_{pos,i}] $$
+
+$$ x_{rot,i+d/2} = x_i \cdot \sin[\theta_{pos,i}] + x_{i+d/2} \cdot \cos[\theta_{pos,i}] $$
+
+其中 $d = \text{qkropeheaddim}$，$\theta_{pos, i} = \text{cossincache}[\text{positions}[b], i]$（$b$ 为 batch 索引）
+
+- $\epsilon$ ：RMS 归一化的数值稳定性参数（默认极小正值）
+- $qlen$ ：序列长度；$\text{numlocalheads}$ ：本地注意力头数；$\text{kvlorarank}$ ：LoRA 秩；$\text{qkropeheaddim}$ ：启用 RoPE 的头维度；$\text{qknopeheaddim}$ ：不启用 RoPE 的头维度
+- $\odot$ ：逐元素乘法；$[:, a:b]$ ：张量沿第二维度取 $a$ 到 $b$ 的切片；$+$ ：逐元素加法
+
 ### 参数说明
-- **q** (torch.Tensor, 入参): 输入张量，用于旋转位置编码计算，维度需匹配`q_len`、`num_local_heads`等参数
+
+- **q** (torch.Tensor, 入参): 输入张量，用于旋转位置编码计算，维度需匹配 `q_len`、`num_local_heads` 等参数
 - **latent_cache** (torch.Tensor, 入参/出参): 缓存张量，会被 RMS 归一化更新，后续需执行旋转位置编码
 - **cos_sin_cache** (torch.Tensor, 入参): 旋转位置编码的 cos/sin 预缓存张量，数据类型为 float
-- **positions** (torch.Tensor, 入参): 位置索引张量，用于匹配`cos_sin_cache`的对应位置
-- **norm_weight** (torch.Tensor, 入参): RMS 归一化的权重张量，维度为`kv_lora_rank`
-- **kv_a** (torch.Tensor, 入参/出参): 需更新的张量，维度为`[q_len, kv_lora_rank]`
-- **q_len** (int64_t, 入参): `q`、`latent_cache`、`kv_a`的第 0 维度长度
-- **num_local_heads** (int64_t, 入参): `q`的第 1 维度长度（本地头数）
-- **kv_lora_rank** (int64_t, 入参): LoRA 秩，对应`latent_cache`第 1 维度的部分长度
-- **qk_rope_head_dim** (int64_t, 入参): 启用旋转编码的头维度，对应`q`第 2 维度的部分长度
-- **qk_nope_head_dim** (int64_t, 入参): 不启用旋转编码的头维度，对应`q`第 2 维度的部分长度
+- **positions** (torch.Tensor, 入参): 位置索引张量，用于匹配 `cos_sin_cache` 的对应位置
+- **norm_weight** (torch.Tensor, 入参): RMS 归一化的权重张量，维度为 `kv_lora_rank`
+- **kv_a** (torch.Tensor, 入参/出参): 需更新的张量，维度为 `[q_len, kv_lora_rank]`
+- **q_len** (int64_t, 入参): `q`、`latent_cache`、`kv_a` 的第 0 维度长度
+- **num_local_heads** (int64_t, 入参): `q` 的第 1 维度长度（本地头数）
+- **kv_lora_rank** (int64_t, 入参): LoRA 秩，对应 `latent_cache` 第 1 维度的部分长度
+- **qk_rope_head_dim** (int64_t, 入参): 启用旋转编码的头维度，对应 `q` 第 2 维度的部分长度
+- **qk_nope_head_dim** (int64_t, 入参): 不启用旋转编码的头维度，对应 `q` 第 2 维度的部分长度
+
 ### 返回值
+
 返回值为 int64_t 类型
+
 ### 约束与调用
+
 - 所有张量必须位于 CUDA 设备上
-- 各张量形状需满足代码中`TORCH_CHECK`的校验规则（如`q.size (0) == q_len`、`latent_cache.size (1) == kv_lora_rank + qk_rope_head_dim`等）
+- 各张量形状需满足代码中 `TORCH_CHECK` 的校验规则（如 `q.size(0) == q_len`、`latent_cache.size(1) == kv_lora_rank + qk_rope_head_dim` 等）
 - 支持的数据类型：bf16（`q`/`latent_cache`/`norm_weight`/`kv_a`）、float（`cos_sin_cache`）、int64（`positions`）
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -691,7 +750,7 @@ cos_sin_cache = torch.randn(
 positions = torch.randint(0, max_cos_sin_len, (q_len,), dtype=torch.int64, device=device)
 norm_weight = torch.randn(kv_lora_rank, dtype=torch.bfloat16, device=device)
 kv_a = torch.randn(q_len, kv_lora_rank, dtype=torch.bfloat16, device=device)
-# 调用fused_mla_RMS_rotary_emb算子
+# 调用 fused_mla_RMS_rotary_emb 算子
 ret_code = torch.ops.sgl_kernel.fused_mla_RMS_rotary_emb(
     q=q,
     latent_cache=latent_cache,
@@ -712,9 +771,13 @@ print(f"Updated latent_cache shape: {latent_cache.shape}")
 print(f"Updated kv_a shape: {kv_a.shape}")
 ```
 ## 147. fused_mla_normal_kv_element_wise
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 def fused_mla_normal_kv_element_wise(
     kv: torch.Tensor,
@@ -729,8 +792,11 @@ def fused_mla_normal_kv_element_wise(
     v_head_dim: int
 ) -> int
 ```
+
 ### 功能描述
+
 在 prefill 阶段完成融合操作：包含数据拷贝、张量维度变换及逐元素运算，用于处理`kv`、`latent_cache`、`k`、`v`之间的数值交互逻辑。
+
 - 计算公式：
 
 $$
@@ -744,6 +810,7 @@ $$
 $$
 
   其中：
+
 - $\text{kv} \in \mathbb{R}^{\text{bs} \times (\text{num\\_local\\_heads} \times (\text{qk\\_nope\\_head\\_dim} + \text{v\\_head\\_dim}))}$ 是输出张量，dtype=bf16
 - $\text{latent\\_cache} \in \mathbb{R}^{q\_len \times (\text{kv\\_lora\\_rank} + \text{qk\\_rope\\_head\\_dim})}$ 是缓存张量，dtype=bf16
 - $\text{k} \in \mathbb{R}^{\text{bs} \times \text{num\\_local\\_heads} \times (\text{qk\\_nope\\_head\\_dim} + \text{qk\\_rope\\_head\\_dim})}$ 是键张量，dtype=bf16
@@ -753,7 +820,9 @@ $$
 - $\text{bs}$ 是 batch 大小， $\text{num\\_local\\_heads}$ 是本地注意力头数， $\text{kv\\_lora\\_rank}$ 是 LoRA 秩， $\text{qk\\_rope\\_head\\_dim}$ 是启用 RoPE 的头维度， $\text{qk\\_nope\\_head\\_dim}$ 是不启用 RoPE 的头维度， $\text{v\\_head\\_dim}$ 是值头维度
 - $\odot$ 表示逐元素乘法， $+$ 表示逐元素加法， $[:, a: b]$ 表示张量沿指定维度取 $a$ 到 $b$ 的切片
 - $q\_len$ 是 latent_cache 的序列长度维度，与 prefill 阶段的序列长度匹配
+
 ### 参数说明
+
 - **kv** (torch.Tensor, 入参/出参): 输出张量，存储处理后的结果，维度为`[bs, num_local_heads * (qk_nope_head_dim + v_head_dim)]`
 - **latent_cache** (torch.Tensor, 入参): 缓存张量，提供运算所需的输入数据
 - **k** (torch.Tensor, 入参): 输入张量，维度为`[bs, num_local_heads, qk_nope_head_dim + qk_rope_head_dim]`
@@ -764,13 +833,19 @@ $$
 - **qk_nope_head_dim** (int64_t, 入参): 不启用旋转编码的头维度（`k`第 2 维度的部分长度）
 - **qk_rope_head_dim** (int64_t, 入参): 启用旋转编码的头维度（`k`第 2 维度的部分长度）
 - **v_head_dim** (int64_t, 入参): `v`的第 2 维度长度
+
 ### 返回值
+
 返回值为 int64_t 类型
+
 ### 约束与调用
+
 - 所有张量必须位于 CUDA 设备上
 - 各张量形状需匹配参数维度要求（如`k.size (2) == qk_nope_head_dim + qk_rope_head_dim`、`v.size (2) == v_head_dim`等）
 - 支持的数据类型：bf16（`kv`/`latent_cache`/`k`/`v`）
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -820,9 +895,13 @@ print(f"Return code: {ret_code}")
 print(f"Updated kv shape: {kv.shape}")
 ```
 ## 148. per_token_cast_to_fp8
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def per_token_cast_to_fp8(
     out: torch.Tensor,
@@ -830,10 +909,13 @@ def per_token_cast_to_fp8(
     input: torch.Tensor
 ) -> None
 ```
+
 ### 功能描述
+
 per_token_cast_to_fp8 算子实现了按 Token（行）进行的动态 FP8 量化转换。该算子首先计算输入张量每一行（Token 维度）元素的绝对最大值（abs_max），根据 FP8 (E4M3) 的表示范围计算出对应的缩放因子（scale），然后将输入数据缩放并原地或异地转换为 FP8 格式。这种逐 Token 量化的方式能有效保留异常值信息，减少量化误差，提高 FP8 推理时的精度。
+
 - 计算公式：
-  首先逐 token 计算缩放因子（将输入缩放到 FP8 动态范围内）：
+	首先逐 token 计算缩放因子（将输入缩放到 FP8 动态范围内）：
 
 $$
   \text{scale}[i] = \frac{\max_{j \in [0, \text{dim}-1]} \left| \text{input}[i, j] \right|}{\text{max\\_fp8}}
@@ -854,6 +936,7 @@ $$
 $$
 
   各变量的维度与含义：
+
 - $\text{input} \in \mathbb{T}^{\text{num\\_tokens} \times \text{dim}}$ ：输入张量，数据类型为 $\mathbb{T}$ （如 fp16/fp32），每行对应一个 token 的特征
 - $\text{out} \in \text{FP8}^{\text{num\\_tokens} \times \text{dim}}$ ：输出张量，数据类型为 FP8（E4M3/E5M2），维度与 $\text{input}$ 一致
 - $\text{scale} \in \mathbb{R}^{\text{num\\_tokens}}$ ：逐 token 的缩放因子张量，每个元素对应一个 token 的缩放系数
@@ -864,19 +947,27 @@ $$
 - $i$ ：token 的行索引，范围为 $0 \leq i < \text{num\\_tokens}$
 - $j$ ：token 的特征列索引，范围为 $0 \leq j < \text{dim}$
 - $n$ ：张量元素的线性索引，范围为 $0 \leq n < \text{num\\_elems}$ （ $\text{num\\_elems} = \text{num\\_tokens} \times \text{stride}$ ）
+
 ### 参数说明
+
 - **out** (torch.Tensor, 出参): 转换后的 FP8 张量，类型为 torch.float8_e4m3fn
 - **scale** (torch.Tensor, 出参): 存储每一行计算得出的缩放因子张量，通常为 torch.float32 类型
 - **input** (torch.Tensor, 入参): 待转换的输入张量，通常为 bfloat16 类型
+
 ### 返回值
+
 无返回值，计算结果直接写入 out 和 scale 张量中
+
 ### 约束与调用
+
 - 所有张量必须位于 CUDA 设备上
 - input、scale 和 out 张量必须是内存连续的（contiguous）
 - 输入张量的最后一维（hidden_size）必须是 128 的整数倍
 - 算子内部采用 FP8 E4M3 标准，缩放因子计算逻辑中包含针对 448.0（E4M3 最大可表示值）的归一化处理
 - 支持的数据类型：输入目前仅支持 bfloat16，输出支持 float8_e4m3fn
+
 ### 调用示例
+
 ```python
 import torch
 # 1. 基础配置
@@ -914,9 +1005,13 @@ except Exception as e:
 print("="*40)
 ```
 ## 149. topk_sigmoid
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def topk_sigmoid(
     topk_weights: torch.Tensor,
@@ -926,23 +1021,33 @@ def topk_sigmoid(
     correction_bias: Optional[torch.Tensor] = None
 ) -> None
 ```
+
 ### 功能描述
+
 topk_sigmoid 是混合专家（MoE）模型门控阶段的融合算子，集成了门控输出校正、TopK 专家选择、Sigmoid 权重计算及重归一化功能。该算子先对门控输出（可选叠加校正偏置）执行 TopK 筛选，再对选中专家对应的门控值计算 Sigmoid 激活权重，同时支持对权重进行重归一化，通过融合多步操作减少内存交互开销，提升 MoE 门控阶段的计算效率。
+
 ### 参数说明
+
 - **topk_weights** (torch.Tensor, 出参): 选中 TopK 专家对应的 Sigmoid 权重张量，形状为（B, topk）（B 为批大小，topk 为单样本选中的专家数），支持数据类型为 float16/bfloat16
 - **topk_indices** (torch.Tensor, 出参): 选中 TopK 专家的索引张量，形状为（B, topk），数据类型为 int32
 - **gating_output** (torch.Tensor, 入参): 门控网络的输出张量，形状为（B, num_experts）（num_experts 为专家总数），支持数据类型为 float16/bfloat16
 - **renormalize** (bool, 入参): 是否对 TopK 后的 Sigmoid 权重执行重归一化的标志位
 - **correction_bias** (Optional[torch.Tensor], 入参): 门控输出的校正偏置张量，形状为（num_experts），支持数据类型为 float16/bfloat16；若为 None，则不执行门控输出校正
+
 ### 返回值
+
 该算子无返回值，所有输出（TopK 专家权重、TopK 专家索引）均通过指定的出参张量（topk_weights、topk_indices）返回。
+
 ### 约束与调用
+
 - 所有输入/出参张量必须部署在 CUDA 设备上
 - gating_output 的最后一维维度需与 correction_bias 的形状（num_experts）匹配；若 correction_bias 为 None，则无此约束
 - topk_weights、topk_indices 的形状需为（B, topk），其中 topk 为实际筛选的专家数量（由门控逻辑确定）
 - 数据类型约束：gating_output、correction_bias、topk_weights 支持 float16/bfloat16；topk_indices 必须为 int32 类型
 - 若开启 renormalize，需保证 TopK 后的 Sigmoid 权重之和不为零，否则会导致重归一化计算数值不稳定
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -987,9 +1092,13 @@ print(f"Selected Idxs: {topk_indices[0].tolist()}")
 print(f"Selected Wgts: {topk_weights[0].tolist()}")
 ```
 ## 150. kimi_k2_moe_fused_gate
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def kimi_k2_moe_fused_gate(
     gate_weights: torch.Tensor,
@@ -1001,10 +1110,13 @@ def kimi_k2_moe_fused_gate(
     scaling_factor: float = 1.0
 ) -> None
 ```
+
 ### 功能描述
+
 kimi_k2_moe_fused_gate 算子是面向 MoE（混合专家）大模型的融合式门控核心算子，整合了 MoE 门控的全量核心逻辑。该算子先对输入的门控预测值张量叠加偏置项完成基础打分，再执行 topk 筛选得到每个 token 对应的最优 k 个专家索引及对应权重，支持对筛选后的专家权重做归一化处理，同时支持权重缩放系数的融合应用，所有计算逻辑一步融合完成，大幅减少显存的读写交互与中间张量的创建开销，显著提升 MoE 架构大模型的推理计算效率。
+
 - 计算公式：
-    输入张量与超参定义, 算子输入及超参说明：
+	输入张量与超参定义, 算子输入及超参说明：
 
 $$
     \begin{cases}
@@ -1064,7 +1176,9 @@ $$
 $$
 
     其中：主输出 $\text{final\\_weight}$ 为浮点型专家门控权重，用于后续专家输出的加权融合；辅输出 $\text{topk\\_index}$ 为整型专家索引，用于筛选激活的专家计算结果。
+
 ### 参数说明
+
 - **gate_weights** (torch.Tensor, 出参): 每个 token 选中的 topk 个专家对应的归一化门控权重张量，形状为 B×S×K，数据类型为 float16/bfloat16
 - **expert_indices** (torch.Tensor, 出参): 每个 token 选中的 topk 个专家的索引张量，形状为 B×S×K，数据类型为 int32
 - **input_logits** (torch.Tensor, 入参): MoE 门控网络的原始输入预测张量，形状为 B×S×E，支持数据类型为 float16/bfloat16；其中 E 为专家总数，B 为批次维度，S 为序列长度维度
@@ -1072,16 +1186,22 @@ $$
 - **topk** (int, 入参): 每个 token 需要选择的最优专家数量，为正整数，取值范围为 1 ≤ topk ≤ E
 - **renormalize** (bool, 入参): 布尔型开关，是否对选中的 topk 个专家的权重做归一化处理，使单 token 下选中专家的权重之和为 1，默认值为 True
 - **scaling_factor** (float, 入参): 门控权重的全局缩放系数，用于权重幅值的精细化调控，默认值为 1.0，无缩放效果
+
 ### 返回值
+
 该算子无返回值，所有输出（选中专家的权重、专家索引）均通过指定的出参张量（gate_weights、expert_indices）返回。
+
 ### 约束与调用
+
 - 所有输入/出参张量必须位于 CUDA 设备上
 - input_logits 的形状必须为 B×S×E，gate_bias 的形状必须为 E，二者的专家维度 E 必须完全一致
 - gate_weights、expert_indices 的形状必须为 B×S×K，与 input_logits 的批次维度 B、序列维度 S 保持一致，K 为入参 topk 的取值
 - input_logits、gate_bias、gate_weights 支持的数据类型为 float16/bfloat16，expert_indices 必须为 int32 类型
 - topk 必须为正整数，且数值不能超过专家总数 E，否则会触发索引越界错误
 - 若 renormalize 设置为 True，单 token 下输出的 gate_weights 对应维度的权重求和结果恒等于 1.0，保证专家路由的权重分配合理性
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -1132,9 +1252,13 @@ print(f"Weights Shape: {topk_weights.shape} (Expected: [{NUM_TOKENS}, {TOP_K}])"
 print(f"Indices Shape: {topk_indices.shape} (Expected: [{NUM_TOKENS}, {TOP_K}])")
 ```
 ## 151. fused_qk_norm_rope
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def fused_qk_norm_rope(
     gkv: torch.Tensor,
@@ -1154,10 +1278,13 @@ def fused_qk_norm_rope(
     attention_factor: float
 ) -> None
 ```
+
 ### 功能描述
+
 fused_qk_norm_rope 算子是面向 GPU 优化的融合计算算子，将 Query/Key 的权重映射、归一化操作与 RoPE（旋转位置编码）计算合并执行，减少 GPU 显存的读写开销，常用于大语言模型注意力机制模块的训练与推理流程。
+
 - 计算公式：
-当前版本中，fused_qk_norm_rope 算子仅支持输入张量位于 CUDA 设备上
+	当前版本中，fused_qk_norm_rope 算子仅支持输入张量位于 CUDA 设备上
 
 $$
 \text{output}[b, s, idx] = 
@@ -1169,6 +1296,7 @@ $$
 $$
 
 其中：
+
 - $\text{qkv}$ ：输入张量，需位于 CUDA 设备上，形状记为 $S = (\text{batch\\_size}, \text{seq\\_len}, D)$ ， $D = (\text{num\\_heads\\_q}+\text{num\\_heads\\_k}+\text{num\\_heads\\_v}) \cdot \text{head\\_dim}$ ，为包含查询、键、值的融合张量
 - $\text{num\\_heads\\_q}$ ：查询注意力头的数量，非负整数
 - $\text{num\\_heads\\_k}$ ：键注意力头的数量，非负整数
@@ -1186,7 +1314,9 @@ $$
 - $\text{output}$ ：输出张量，形状与 $\text{qkv}$ 完全一致（即 $S = (\text{batch\\_size}, \text{seq\\_len}, D)$ ），存储融合处理后的结果
 - $[b, s, idx]$ ：张量的多维索引， $b$ 为批次索引（ $0 \leq b < \text{batch\\_size}$ ）、 $s$ 为序列位置索引（ $0 \leq s < \text{seq\\_len}$ ）、 $idx$ 为维度索引（ $0 \leq idx < D$ ）
 - $\cdot$ ：张量与权重的逐元素（或匹配维度）乘法运算
+
 ### 参数说明
+
 - **gkv** (torch.Tensor, 入参/出参): 输入输出张量，用于承载融合计算后的 Q/K/V 相关结果，需部署在 CUDA 设备上
 - **num_heads_q** (int, 入参): Query 对应的注意力头数量
 - **num_heads_k** (int, 入参): Key 对应的注意力头数量
@@ -1202,15 +1332,21 @@ $$
 - **low** (float, 入参): 计算过程中的数值下界参数
 - **high** (float, 入参): 计算过程中的数值上界参数
 - **attention_factor** (float, 入参): 注意力计算环节的缩放因子参数
+
 ### 返回值
+
 计算结果通过入参`gkv`（引用传递）输出，无独立返回张量
+
 ### 约束与调用
+
 - 所有输入张量必须部署在 CUDA 设备上
 - 各张量的形状需满足注意力头数、头维度的匹配关系（如 q_weight 的形状需与 num_heads_q×head_dim 对齐）
 - head_dim 需满足算子内部静态断言的对齐要求（如为特定数值的整数倍）
 - 支持的数据类型：float16（torch.float16）、bfloat16（torch.bfloat16）
 - position_ids 的形状需与输入序列的长度维度匹配
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -1272,38 +1408,54 @@ print(f"Output Mean: {qkv.float().mean().item():.4f}")
 print(f"Output Std:  {qkv.float().std().item():.4f}")
 ```
 ## 152. weak_ref_tensor
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```python
 def weak_ref_tensor(
     input: at::Tensor
 ) -> at::Tensor
 ```
+
 ### 功能描述
+
 weak_ref_tensor 算子是面向 CUDA 张量的内存复用工具算子：基于输入 CUDA 张量的原始数据指针，复用其形状、步幅、数据类型等属性，创建一个共享原张量内存的新张量视图（不拷贝数据），用于避免不必要的显存数据拷贝，提升 CUDA 张量的内存复用效率，常用于大语言模型等显存敏感场景的张量内存管理。
+
 - 计算公式：
-当前版本中，weak_ref_tensor 算子仅支持输入张量位于 CUDA 设备上
+	当前版本中，weak_ref_tensor 算子仅支持输入张量位于 CUDA 设备上
 
 $$
 \text{output}[i_1, i_2, ..., i_n] = \text{input}[i_1, i_2, ..., i_n]
 $$
 
 其中：
+
 - $\text{input}$ ：输入张量，需位于 CUDA 设备上，形状记为 $S = (s_1, s_2, ..., s_n)$ ， $n$ 为张量维度数
 - $\text{output}$ ：输出张量，形状与 $\text{input}$ 完全一致（即 $S = (s_1, s_2, ..., s_n)$ ），与 $\text{input}$ 共享数据存储
 - $[i_1, i_2, ..., i_n]$ ：张量任意位置的多维索引，满足 $0 \leq i_k < s_k$ （ $k = 1, 2, ..., n$ ），覆盖张量所有元素
 - $=$ ：表示输出张量对应位置元素与输入张量对应位置元素取值相同
+
 ### 参数说明
+
 - **input** (at::Tensor, 入参): 输入的 CUDA 张量，算子会基于其数据指针、形状、步幅等属性创建新张量视图，必须是位于 CUDA 设备上的合法张量。
+
 ### 返回值
+
 at::Tensor: 输出的新张量，与输入张量共享数据内存，形状、步幅、数据类型、设备等属性均与输入张量完全一致。
+
 ### 约束与调用
+
 - 输入张量**必须位于 CUDA 设备上**，非 CUDA 张量会触发错误
 - 新张量与输入张量共享内存，输入张量的生命周期需覆盖新张量的使用周期，否则会出现悬空指针风险
 - 支持的张量数据类型与输入张量一致（如 float16（at::ScalarType::Half）、bfloat16（at::ScalarType::BFloat16）、float32 等）
 - 输入张量需保持数据指针有效，非法或已释放的张量会导致新张量访问异常
+
 ### 调用示例
+
 ```python
 import torch
 import mcoplib.sgl_kernel
@@ -1318,9 +1470,13 @@ print(f"Input Shape:  {input_tensor.shape}")
 print(f"Output Shape: {output_tensor.shape}")
 ```
 ## 153. CalSumOp
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 template<typename T, typename D>
 void CalSumOp(
@@ -1333,8 +1489,11 @@ void CalSumOp(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 CalSumOp 是基于 CUDA 并行实现的**带掩码筛选的张量求和算子**。该算子先通过`unsigned char`类型的 mask 筛选输入张量中的有效元素，再对有效元素进行求和计算，最终将结果写入输出张量。同时利用`cudaStream_t`管理异步执行，减少内存访问开销，提升计算效率，适用于需要按掩码过滤后求和的张量处理场景（如特征筛选后的聚合计算）。
+
 - 计算公式：
 
 $$
@@ -1342,6 +1501,7 @@ $$
 $$
 
   其中：
+
 - $\text{input} \in \mathbb{R}^{\text{height} \times \text{width}}$ 是二维输入张量（实际内存布局由 stride 决定，支持非连续存储）
 - $\text{mask} \in \{0, 1\}^{\text{height} \times \text{width}}$ 是二进制掩码张量，与 input 的维度和内存布局完全对齐
 - $\text{dst} \in \mathbb{R}^1$ 是标量输出张量，唯一元素存储掩码筛选后的求和结果
@@ -1350,7 +1510,7 @@ $$
 - $\text{stride} \in \mathbb{N}^+$ 是输入/掩码张量的内存步长，即相邻行首元素的内存偏移量（以元素个数为单位）
 - $\mathbb{I}\{\cdot\}$ 是指示函数，满足 $\mathbb{I}\{P\}=1$ （当条件 $P$ 为真）， $\mathbb{I}\{P\}=0$ （当条件 $P$ 为假）
 - $i \times \text{stride} + j$ 是张量中位置 $(i, j)$ 对应的一维内存偏移索引（ $i$ 为行索引， $j$ 为列索引）
-  CUDA 并行计算的线程映射规则：
+	CUDA 并行计算的线程映射规则：
 
 $$
   \text{global\\_tid} = \text{blockIdx.x} \times \text{blockDim.x} + \text{threadIdx.x}
@@ -1375,13 +1535,16 @@ $$
 $$
 
   其中：
+
 - $\text{global\\_tid} \in \mathbb{N}$ 是 CUDA 线程的全局唯一索引
 - $\text{blockIdx.x} \in \mathbb{N}$ 是 CUDA 线程块的一维索引
 - $\text{blockDim.x} \in \mathbb{N}^+$ 是每个 CUDA 线程块的线程数量
 - $\text{threadIdx.x} \in \mathbb{N}$ 是线程块内的线程索引
 - $\text{partial\\_sum}$ 是线程级局部求和缓存张量
 - $\text{blockReduceSum}(\cdot, \cdot)$ 是 CUDA 块级归约求和函数，基于指定的`stream`异步执行全局求和
+
 ### 参数说明
+
 - **input** (const T* __restrict, 入参): 输入张量（模板类型 T），存储待求和的原始数据。
 - **mask** (const unsigned char* __restrict, 入参): 掩码张量，通过元素值标记`input`中参与求和的有效元素（通常非 0 为有效）。
 - **dst** (D* __restrict, 出参): 输出张量（模板类型 D），存储掩码筛选后的求和结果。
@@ -1389,13 +1552,17 @@ $$
 - **height** (int, 入参): 输入张量的高度维度，用于确定维度范围。
 - **stride** (int, 入参): 输入张量的步长，用于计算元素的内存偏移地址。
 - **stream** (cudaStream_t, 入参): CUDA 流，用于管理算子的异步执行流程。
+
 ### 约束与调用
+
 - 所有张量（`input`/`mask`/`dst`）必须存储在 CUDA 设备内存中。
 - 支持的模板类型：`T`（输入类型）包括`char`、`short`、`float`等；`D`（输出类型）包括`double`等（以实际模板实例化为准）。
 - `mask`的元素类型固定为`unsigned char`，有效元素的标记规则需与业务逻辑一致。
 - `width`/`height`/`stride`的取值需匹配输入张量的实际维度布局，避免内存越界。
 - 需依赖 CUDA 运行时环境，支持 CUDA 流操作及并行核函数执行。
+
 ### 调用示例
+
 ```C++
 #include <iostream>
 #include <vector>
@@ -1460,9 +1627,13 @@ int main() {
 }
 ```
 ## 154. CountNoZeroOp
+
 ### 支持的产品型号
-- - Metax C500/C550/C588/C600
+
+- - Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 template<typename T, typename D>
 void CountNoZeroOp(
@@ -1475,8 +1646,11 @@ void CountNoZeroOp(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 CountNoZeroOp 算子实现了输入张量中非零元素的并行统计功能，支持结合掩码（mask）筛选特定位置后统计对应区域的非零元素数量。算子通过双版本 CUDA 核函数（带 mask/不带 mask）、共享内存缓存、线程同步与归约等优化手段，减少全局内存访问开销，提升并行计算效率，适用于张量有效元素计数的场景。
+
 - 计算公式：
 
 $$
@@ -1490,6 +1664,7 @@ $$
 $$
 
   其中：
+
 - $\mathbb{I}(\cdot)$ 是指示函数，满足条件时取值为 $1$ ，否则为 $0$
 - $\text{input}[i \times \text{stride} + j] \in \mathbb{T}$ 是输入张量在 $(i, j)$ 位置的元素， $\mathbb{T}$ 为支持的数值类型（int、short、float、double、unsigned char 等）
 - $\text{mask}[i \times \text{stride} + j] \in \{0,1\}$ 是掩码张量在 $(i, j)$ 位置的元素， $1$ 表示统计该位置， $0$ 表示跳过
@@ -1498,7 +1673,7 @@ $$
 - $\text{height} \in \mathbb{N}^+$ 是输入张量的高度维度大小
 - $\text{width} \in \mathbb{N}^+$ 是输入张量的宽度维度大小
 - $\text{stride} \in \mathbb{N}^+$ 是输入张量的内存步长（单行列数对应的内存偏移量，满足 $\text{stride} \geq \text{width}$ ）
-  并行计算时，算子将二维统计任务拆分到线程块/线程中，单线程负责的子区域计数归约公式为：
+	并行计算时，算子将二维统计任务拆分到线程块/线程中，单线程负责的子区域计数归约公式为：
 
 $$
   \text{count}_{\text{thread}} = \sum_{(i,j) \in \Omega_{\text{thread}}} \mathbb{I}\left( \text{cond}(i,j) \right)
@@ -1511,10 +1686,13 @@ $$
 $$
 
   其中：
+
 - $\Omega_{\text{thread}}$ 是单个线程负责统计的 $(i, j)$ 位置集合
 - $\text{cond}(i, j)$ 是统计条件（无掩码时为 $\text{input}[i \times \text{stride} + j] \neq 0$ ，带掩码时为 $\text{mask}[i \times \text{stride} + j] = 1 \land \text{input}[i \times \text{stride} + j] \neq 0$ ）
 - $\text{count}_{\text{thread}} \in \mathbb{D}$ 是单个线程统计得到的子区域非零元素数
+
 ### 参数说明
+
 - **input** (const T* __restrict, 入参): 待统计的输入张量设备指针，存储原始数据
 - **mask** (const unsigned char* __restrict, 入参): 掩码张量设备指针，用于指定需统计的元素位置（可选，未启用时执行全量非零统计）
 - **dst** (D* __restrict, 出参): 输出张量设备指针，存储最终统计得到的非零元素总数
@@ -1522,16 +1700,22 @@ $$
 - **height** (int, 入参): 输入张量的高度维度大小
 - **stride** (int, 入参): 输入张量的内存步长（单行列数对应的内存偏移量）
 - **stream** (cudaStream_t, 入参): CUDA 异步流，用于控制算子的执行流
+
 ### 返回值
+
 无返回值，统计结果直接写入`dst`指针指向的设备存储区域
+
 ### 约束与调用
+
 - 所有张量（input、mask、dst）必须分配在 CUDA 设备内存上
 - 模板参数`T`支持的数据类型：int、short、float、double、unsigned char 等（需与输入数据类型匹配）
 - 模板参数`D`需为整数类型（用于存储计数结果）
 - 若使用 mask，mask 的元素数量需与 input 的统计区域维度匹配
 - stride 需大于等于 width，确保张量内存布局的有效性
 - 核函数线程配置需符合模板参数（如 NM_THREADS）的约束
+
 ### 调用示例
+
 ```C++
 #include <iostream>
 #include <vector>
@@ -1599,9 +1783,13 @@ int main() {
 }
 ```
 ## 155. MeanStdevOp
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 template<typename T, typename D>
 void MeanStdevOp(
@@ -1614,11 +1802,15 @@ void MeanStdevOp(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 MeanStdevOp 算子实现了输入张量的**均值与标准差**的 CUDA 并行计算。该算子分两步完成：
+
 1. 对输入数据做并行求和，计算出张量的均值；
 2. 基于均值计算每个元素与均值差的平方和，进一步得到标准差。
-这种并行化实现减少了计算耗时，常用于数据预处理、模型特征归一化等需要统计量的场景。
+	这种并行化实现减少了计算耗时，常用于数据预处理、模型特征归一化等需要统计量的场景。
+
 - 计算公式：
 
 $$
@@ -1632,6 +1824,7 @@ $$
 $$
 
   其中：
+
 - $x_{i, j} \in \mathbb{R}$ 是输入张量 $\text{input}$ 中第 $i$ 行第 $j$ 列的有效元素，实际存储位置为 $\text{input}[i \times \text{stride} + j]$
 - $\mu \in \mathbb{R}$ 是输入张量所有有效元素的均值，计算结果写入 $\text{mean}$ 指针指向的 CUDA 设备内存
 - $\sigma \in \mathbb{R}$ 是输入张量所有有效元素的总体标准差，计算结果写入 $\text{std}$ 指针指向的 CUDA 设备内存
@@ -1639,14 +1832,16 @@ $$
 - $H \in \mathbb{N}^+$ 是输入张量的高度（对应算子参数 $\text{height}$ ）
 - $\text{stride} \in \mathbb{N}^+$ 是输入张量的存储步长（每行实际存储的元素数，需满足 $\text{stride} \geq W$ ）
 - $\mathbb{N}^+$ 表示正整数集合
-  若需计算样本标准差（除以 $W \times H - 1$ ），算子可扩展为：
+	若需计算样本标准差（除以 $W \times H - 1$ ），算子可扩展为：
 
 $$
   \sigma_{\text{sample}} = \sqrt{\frac{1}{W \times H - 1} \sum_{i=0}^{H-1} \sum_{j=0}^{W-1} (x_{i,j} - \mu)^2}
 $$
 
   其中 $\sigma_{\text{sample}} \in \mathbb{R}$ 为样本标准差，适用于小批量数据统计场景。
+
 ### 参数说明
+
 - **input** (const T* __restrict, 入参): 待计算统计量的设备端输入张量指针
 - **mean** (D* __restrict, 出参): 存储计算结果的设备端均值指针
 - **std** (D* __restrict, 出参): 存储计算结果的设备端标准差指针
@@ -1654,12 +1849,16 @@ $$
 - **height** (int, 入参): 输入张量的高度（行数）
 - **stride** (int, 入参): 输入张量的存储步长（每行实际存储的元素数，含填充）
 - **stream** (cudaStream_t, 入参): 执行计算的 CUDA 流（管理异步任务队列）
+
 ### 约束与调用
+
 - 所有张量（input、mean、std）必须位于 CUDA 设备内存中
 - 支持的数据类型：模板参数 T/D 兼容 float 等数值类型（代码包含 float 的特化实现）
 - 需满足`stride ≥ width`（步长需不小于有效宽度，匹配存储布局）
 - **stream**需为有效的 CUDA 流对象（可传`cudaStreamDefault`使用默认流）
+
 ### 调用示例
+
 ```C++
 #include <iostream>
 #include <vector>
@@ -1730,9 +1929,13 @@ int main() {
 }
 ```
 ## 156. fused_postprocess_yuv420
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```c
 void fused_postprocess_yuv420(
     const float* __restrict inputData,
@@ -1743,10 +1946,13 @@ void fused_postprocess_yuv420(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 fused_postprocess_yuv420 是融合式后处理算子，负责将输入的 float 类型数据转换为 YUV420 格式的图像数据。过程集成了颜色空间转换、数据缩放等步骤，通过融合操作减少内存访问次数，提升计算效率；基于 CUDA 执行，支持通过 CUDA 流实现异步计算。
+
 - 计算公式：
-  该算子实现 $float$ 类型 RGB 数据到 $uint8_t$ 类型 YUV420 格式的转换，包含数据缩放、颜色空间转换与格式排布：
+	该算子实现 $float$ 类型 RGB 数据到 $uint8_t$ 类型 YUV420 格式的转换，包含数据缩放、颜色空间转换与格式排布：
 
 $$
   R' = \text{round}(inputData_{(y,x,0)} \times scale),\ G' = \text{round}(inputData_{(y,x,1)} \times scale),\ B' = \text{round}(inputData_{(y,x,2)} \times scale)
@@ -1795,6 +2001,7 @@ $$
 $$
 
   其中：
+
 - $inputData \in \mathbb{R}^{height \times width \times 3}$ ： $float$ 类型输入张量，存储每个像素的 $R、G、B$ 通道值（对应索引 $0、1、2$ ）
 - $yuv420Data \in \mathbb{U}^{height \times width + \frac{height \times width}{2}}$ ： $uint8_t$ 类型输出张量，存储 YUV420 格式数据
 - $width, height \in \mathbb{N}^+$ ：目标图像的宽度与高度
@@ -1803,18 +2010,24 @@ $$
 - $Y (x, y), U (x, y), V (x, y) \in \mathbb{R}$ ：转换后的 YUV 分量值
 - $\text{avg}_{2×2}U (x, y)$ ： $2×2$ 像素块内 $U$ 分量的均值
 - $\text{avg}_{2×2}V (x, y)$ ： $2×2$ 像素块内 $V$ 分量的均值
+
 ### 参数说明
+
 - **inputData** (const float* __restrict, 入参): 待处理的 float 类型输入张量，存储原始数据
 - **yuv420Data** (uint8_t* __restrict, 出参): 输出缓冲区，存储转换后的 YUV420 格式图像数据（uint8_t 类型）
 - **width** (int, 入参): 目标图像的宽度
 - **height** (int, 入参): 目标图像的高度
 - **scale** (float, 入参): 数据缩放因子，用于调整输入数据的数值范围
 - **stream** (cudaStream_t, 入参): CUDA 流对象，指定算子异步执行的流
+
 ### 约束与调用
+
 - 所有指针对应的内存必须位于 CUDA 设备上
 - inputData 的维度需与 width、height 对应的图像数据量匹配
 - 支持的输入类型：float；输出类型：uint8_t
+
 ### 调用示例
+
 ```cpp
 #include <iostream>
 #include <vector>
@@ -1864,9 +2077,13 @@ int main() {
 }
 ```
 ## 157. fused_postprocess_nv12
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 void fused_postprocess_nv12(
     const float* __restrict inputData,
@@ -1877,10 +2094,13 @@ void fused_postprocess_nv12(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 fused_postprocess_nv12 是融合式后处理算子，负责将输入的 float 类型数据转换为 NV12 格式的图像数据。集成了颜色空间转换、数据缩放等步骤，通过融合操作优化性能；基于 CUDA 执行，支持通过 CUDA 流实现异步计算。
+
 - 计算公式：
-  该算子实现 $float$ 类型 RGB 数据到 $uint8_t$ 类型 NV12 格式的转换，包含数据缩放、颜色空间转换与格式排布：
+	该算子实现 $float$ 类型 RGB 数据到 $uint8_t$ 类型 NV12 格式的转换，包含数据缩放、颜色空间转换与格式排布：
 
 $$
   R' = \text{round}(inputData_{(y,x,0)} \times scale),\ G' = \text{round}(inputData_{(y,x,1)} \times scale),\ B' = \text{round}(inputData_{(y,x,2)} \times scale)
@@ -1929,6 +2149,7 @@ $$
 $$
 
   其中：
+
 - $inputData \in \mathbb{R}^{height \times width \times 3}$ ： $float$ 类型输入张量，存储每个像素的 $R、G、B$ 通道值（对应索引 $0、1、2$ ）
 - $nv12Data \in \mathbb{U}^{height \times width + \frac{height \times width}{2}}$ ： $uint8_t$ 类型输出张量，存储 NV12 格式数据
 - $width, height \in \mathbb{N}^+$ ：目标图像的宽度与高度
@@ -1937,18 +2158,24 @@ $$
 - $Y (x, y), U (x, y), V (x, y) \in \mathbb{R}$ ：转换后的 YUV 分量值
 - $\text{avg}_{2×2}U (x, y)$ ： $2×2$ 像素块内 $U$ 分量的均值
 - $\text{avg}_{2×2}V (x, y)$ ： $2×2$ 像素块内 $V$ 分量的均值
+
 ### 参数说明
+
 - **inputData** (const float* __restrict, 入参): 待处理的 float 类型输入张量，存储原始数据
 - **nv12Data** (uint8_t* __restrict, 出参): 输出缓冲区，存储转换后的 NV12 格式图像数据（uint8_t 类型）
 - **width** (int, 入参): 目标图像的宽度
 - **height** (int, 入参): 目标图像的高度
 - **scale** (float, 入参): 数据缩放因子，用于调整输入数据的数值范围
 - **stream** (cudaStream_t, 入参): CUDA 流对象，指定算子异步执行的流
+
 ### 约束与调用
+
 - 所有指针对应的内存必须位于 CUDA 设备上
 - inputData 的维度需与 width、height 对应的图像数据量匹配
 - 支持的输入类型：float；输出类型：uint8_t
+
 ### 调用示例
+
 ```cpp
 #include <iostream>
 #include <vector>
@@ -1998,9 +2225,13 @@ int main() {
 }
 ```
 ## 158. fused_preprocess_yuv420
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 void fused_preprocess_yuv420(
     const uint8_t* __restrict yuv420Data,
@@ -2011,8 +2242,11 @@ void fused_preprocess_yuv420(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 fused_preprocess_yuv420 算子实现了 YUV420 格式图像数据的融合预处理操作，包含 YUV 颜色空间转换、数值归一化（偏移、范围裁剪）及缩放等步骤。通过融合多步操作降低内存访问开销，提升了图像预处理效率，适用于图像/视频类 AI 模型的输入预处理环节。
+
 - 计算公式：
 
 $$
@@ -2040,6 +2274,7 @@ $$
 $$
 
   其中：
+
 - $Y (i, j) \in \mathbb{Z}_{[0,255]}$ 是 YUV420 格式中位置 $(i, j)$ 的亮度分量
 - $U (i, j) \in \mathbb{Z}_{[0,255]}$ 是 YUV420 格式中位置 $(i, j)$ 的蓝色色度分量（色度 U）
 - $V (i, j) \in \mathbb{Z}_{[0,255]}$ 是 YUV420 格式中位置 $(i, j)$ 的红色色度分量（色度 V）
@@ -2050,22 +2285,30 @@ $$
 - $\text{scale} \in \mathbb{R}$ 是输出数据的缩放系数
 - $\text{yuv420Data} \in \mathbb{U8}^{(\text{width} \times \text{height} \times 3/2)}$ 是 YUV420 格式输入数据（CUDA 设备内存）
 - $\text{outputData} \in \mathbb{R}^{(\text{width} \times \text{height} \times 3)}$ 是预处理后输出数据（CUDA 设备内存）
+
 ### 参数说明
+
 - **yuv420Data** (const uint8_t* __restrict, 入参): YUV420 格式的输入图像数据指针，需位于 CUDA 设备内存
 - **outputData** (float* __restrict, 出参): 预处理后的输出数据指针，结果写入该 CUDA 设备内存地址
 - **width** (int, 入参): 输入图像的宽度
 - **height** (int, 入参): 输入图像的高度
 - **scale** (float, 入参): 预处理后数据的缩放系数
 - **stream** (cudaStream_t, 入参): CUDA 流，用于指定算子的异步执行流
+
 ### 返回值
+
 无返回值，预处理结果直接写入`outputData`指针指向的内存。
+
 ### 约束与调用
+
 - 所有数据指针（`yuv420Data`、`outputData`）必须位于 CUDA 设备内存
 - 输入数据需严格符合 YUV420 格式（Y 分量占`width×height`字节，U、V 分量各占`width×height/4`字节）
 - `width`、`height`需为正偶数（符合 YUV420 分辨率要求）
 - `stream`需为有效的`cudaStream_t`对象
 - 支持输入类型：`uint8_t`；输出类型：`float`
+
 ### 调用示例
+
 ```cpp
 #include <iostream>
 #include <vector>
@@ -2117,9 +2360,13 @@ int main() {
 }
 ```
 ## 159. fused_preprocess_nv12
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
+
 ### 接口原型
+
 ```cpp
 void fused_preprocess_nv12(
     const uint8_t* __restrict nv12Data,
@@ -2130,8 +2377,11 @@ void fused_preprocess_nv12(
     cudaStream_t stream
 );
 ```
+
 ### 功能描述
+
 fused_preprocess_nv12 算子实现了 NV12 格式图像数据的融合预处理操作，包含 YUV 颜色空间转换、数值归一化（偏移、范围裁剪）及缩放等步骤。通过融合多步操作减少内存访问次数，提升了图像预处理的计算效率，常用于图像/视频类 AI 模型的输入预处理阶段。
+
 - 计算公式：
 
 $$
@@ -2160,6 +2410,7 @@ $$
 $$
 
   其中：
+
 - $Y (i, j) \in \mathbb{Z}_{[0,255]}$ 是 NV12 格式中位置 $(i, j)$ 的亮度分量
 - $U (i, j) \in \mathbb{Z}_{[0,255]}$ 是 NV12 格式中位置 $(i, j)$ 的蓝色色度分量（色度 U）
 - $V (i, j) \in \mathbb{Z}_{[0,255]}$ 是 NV12 格式中位置 $(i, j)$ 的红色色度分量（色度 V）
@@ -2170,22 +2421,30 @@ $$
 - $\text{scale} \in \mathbb{R}$ 是输出数据的缩放系数
 - $\text{nv12Data} \in \mathbb{U8}^{(\text{width} \times \text{height} \times 3/2)}$ 是 NV12 格式输入数据（CUDA 设备内存）
 - $\text{outputData} \in \mathbb{R}^{(\text{width} \times \text{height} \times 3)}$ 是预处理后输出数据（CUDA 设备内存）
+
 ### 参数说明
+
 - **nv12Data** (const uint8_t* __restrict, 入参): NV12 格式的输入图像数据指针，需位于 CUDA 设备内存
 - **outputData** (float* __restrict, 出参): 预处理后的输出数据指针，结果写入该 CUDA 设备内存地址
 - **width** (int, 入参): 输入图像的宽度
 - **height** (int, 入参): 输入图像的高度
 - **scale** (float, 入参): 预处理后数据的缩放系数
 - **stream** (cudaStream_t, 入参): CUDA 流，用于指定算子的异步执行流
+
 ### 返回值
+
 无返回值，预处理结果直接写入`outputData`指针指向的内存。
+
 ### 约束与调用
+
 - 所有数据指针（`nv12Data`、`outputData`）必须位于 CUDA 设备内存
 - 输入数据需严格符合 NV12 格式（Y 分量占`width×height`字节，UV 分量交替存储占`width×height/2`字节）
 - `width`、`height`需为正偶数（符合 NV12 分辨率要求）
 - `stream`需为有效的`cudaStream_t`对象
 - 支持输入类型：`uint8_t`；输出类型：`float`
+
 ### 调用示例
+
 ```cpp
 #include <iostream>
 #include <vector>
@@ -2235,4 +2494,178 @@ int main() {
     cudaFree(output_data_d);
     return 0;
 }
+```
+## 160. fused_kimi_k3_mla_decode_q_concat_kv_cache_fp8_insert
+
+### 支持的产品型号
+
+- Metax C500/C550/C588/C600/C600U/C600UL 系列
+
+### 接口原型
+
+```python
+def fused_kimi_k3_mla_decode_q_concat_kv_cache_fp8_insert(
+    ql_nope: torch.Tensor,
+    q_pe: torch.Tensor,
+    kv_c_normed: torch.Tensor,
+    k_pe: torch.Tensor,
+    mqa_q: torch.Tensor,
+    k_cache: torch.Tensor,
+    slot_mapping: torch.Tensor,
+    q_scale_inv: torch.Tensor,
+    cache_scale_inv: torch.Tensor,
+    cache_block_size: int,
+    position_ids: Optional[torch.Tensor] = None,
+    cos_sin_cache: Optional[torch.Tensor] = None
+) -> None
+```
+
+### 功能描述
+
+fused_kimi_k3_mla_decode_q_concat_kv_cache_fp8_insert 算子是面向 Kimi K3 MLA（Multi-head Latent Attention）解码阶段的 FP8 量化融合算子，将查询（Query）张量的拼接重组、FP8 动态量化与键值（KV）缓存插入操作合并执行。该算子接收拆分后的 Q 分量（ql_nope 与 q_pe）以及 KV 分量（kv_c_normed 与 k_pe），通过单步 CUDA 核函数完成多头查询张量的拼接量化写入与分页 FP8 KV 缓存的定向插入，减少解码阶段的内存读写开销与 kernel 启动次数，同时利用 FP8 精度降低缓存占用，提升大模型推理效率。
+
+- 计算公式：
+
+查询张量拼接重组，将 ql_nope 与 q_pe 沿特征维度拼接，生成完整的 MQA 查询张量：
+
+$$ \text{mqaq}[b, h, :] = \text{concat}[\text{qlnope}[b, h, :], \text{qpe}[b, h, :]] $$
+
+其中拼接后特征维度满足：
+
+$$ d[\text{mqaq}] = d[\text{nope}] + d[\text{pe}] = 512 + 64 = 576 $$
+
+FP8 动态量化（查询），使用 `q_scale_inv`（量化缩放因子的倒数）对拼接后的查询张量进行 FP8 量化：
+
+$$ \text{mqaqfp8}[b, h, d] = \text{quantize}[\text{fp8}][\text{mqaq}[b, h, d] \times \text{qscaleinv}[0]] $$
+
+KV 缓存插入与 FP8 量化，根据 slot_mapping 提供的缓存槽位索引，将 kv_c_normed 与 k_pe 拼接后使用 `cache_scale_inv` 进行 FP8 量化，写入分页 KV 缓存：
+
+$$ \text{kcache}\left[\left\lfloor \frac{\text{slotmapping}[b]}{\text{cacheblocksize}} \right\rfloor, \text{slotmapping}[b] \bmod \text{cacheblocksize}, :\right] = \text{quantize}[\text{fp8}][\text{concat}[\text{kvcnormed}[b, :], \text{kpe}[b, :]] \times \text{cachescaleinv}[0]] $$
+
+其中：
+
+- $b$ ：batch 内 token 索引，范围为 $0 \leq b < B$，其中 $B$ 为 batch size（num_tokens）
+- $h$ ：注意力头索引，范围为 $0 \leq h < H$，其中 $H$ 为查询头数（num_heads）
+- $d$ ：拼接后的特征维度索引，范围为 $0 \leq d < 576$
+- `qlnope` ：查询张量的 nope（非位置编码）分量，形状为 $[B, H, 512]$，bfloat16
+- `qpe` ：查询张量的 pe（位置编码）分量，形状为 $[B, H, 64]$，bfloat16
+- `kvcnormed` ：KV 缓存的压缩表示（已归一化），形状为 $[B, 512]$，bfloat16
+- `kpe` ：键张量的 pe 分量，形状为 $[B, 64]$，bfloat16
+- `mqaq` ：拼接重组并 FP8 量化后的 MQA 查询张量（出参），形状为 $[B, H, 576]$，float8_e4m3fn
+- `kcache` ：分页 FP8 KV 缓存张量（出参），形状为 $[\text{nblk}, \text{cacheblocksize}, 576]$，float8_e4m3fn，$\text{nblk}$ 为缓存块数量
+- `slotmapping` ：缓存槽位映射张量，形状为 $[B]$，int64，指定每个 token 写入缓存的线性槽位索引
+- `qscaleinv` ：查询量化缩放因子的倒数（标量），形状为 $[1]$，float32
+- `cachescaleinv` ：KV 缓存量化缩放因子的倒数（标量），形状为 $[1]$，float32
+- `cacheblocksize` ：单个缓存块的槽位数量（分页大小）
+- $\text{quantize}[\text{fp8}][\cdot]$ ：FP8（float8_e4m3fn）量化操作，将浮点值映射到 FP8 表示范围
+
+可选 RoPE 旋转位置编码，若传入 position_ids 与 cos_sin_cache，则对 q_pe 与 k_pe 分量先执行旋转位置编码变换，再执行上述拼接、量化与缓存插入：
+
+$$ \text{qpe}'[b, h, 2i] = \text{qpe}[b, h, 2i] \cdot \cos[\theta_i] - \text{qpe}[b, h, 2i+1] \cdot \sin[\theta_i] $$
+
+$$ \text{qpe}'[b, h, 2i+1] = \text{qpe}[b, h, 2i] \cdot \sin[\theta_i] + \text{qpe}[b, h, 2i+1] \cdot \cos[\theta_i] $$
+
+$$ \text{kpe}'[b, 2i] = \text{kpe}[b, 2i] \cdot \cos[\theta_i] - \text{kpe}[b, 2i+1] \cdot \sin[\theta_i] $$
+
+$$ \text{kpe}'[b, 2i+1] = \text{kpe}[b, 2i] \cdot \sin[\theta_i] + \text{kpe}[b, 2i+1] \cdot \cos[\theta_i] $$
+
+其中 $\theta_i$ 为旋转角度，由 position_ids 索引 cos_sin_cache 获取。
+
+### 参数说明
+
+- **ql_nope** (torch.Tensor, 入参): 查询张量的 nope 分量，形状为 [B, H, 512]，数据类型为 bfloat16，存储待拼接的查询特征
+- **q_pe** (torch.Tensor, 入参): 查询张量的 pe 分量，形状为 [B, H, 64]，数据类型为 bfloat16，存储待拼接（或待旋转编码）的查询位置特征
+- **kv_c_normed** (torch.Tensor, 入参): KV 缓存的压缩表示（已归一化），形状为 [B, 512]，数据类型为 bfloat16，存储待写入缓存的键值特征
+- **k_pe** (torch.Tensor, 入参): 键张量的 pe 分量，形状为 [B, 64]，数据类型为 bfloat16，存储待拼接（或待旋转编码）的键位置特征
+- **mqa_q** (torch.Tensor, 出参): 拼接重组并 FP8 量化后的 MQA 查询张量，形状为 [B, H, 576]，数据类型为 float8_e4m3fn，存储 ql_nope 与 q_pe 拼接后经 q_scale_inv 量化的结果
+- **k_cache** (torch.Tensor, 出参): 分页 FP8 KV 缓存张量，形状为 [nblk, cache_block_size, 576]，数据类型为 float8_e4m3fn，存储按 slot_mapping 插入并经 cache_scale_inv 量化的 KV 数据
+- **slot_mapping** (torch.Tensor, 入参): 缓存槽位映射张量，形状为 [B]，数据类型为 int64，指定每个 token 在分页缓存中的线性槽位索引
+- **q_scale_inv** (torch.Tensor, 入参): 查询量化缩放因子的倒数，形状为 [1]（标量张量），数据类型为 float32，用于对拼接后的查询张量进行 FP8 量化
+- **cache_scale_inv** (torch.Tensor, 入参): KV 缓存量化缩放因子的倒数，形状为 [1]（标量张量），数据类型为 float32，用于对拼接后的 KV 数据进行 FP8 量化
+- **cache_block_size** (int, 入参): 单个缓存块的槽位数量（分页大小），用于将线性槽位索引映射为块索引与块内偏移
+- **position_ids** (Optional[torch.Tensor], 入参): 可选的序列位置索引张量，形状为 [B]，数据类型为 int64，若传入且 cos_sin_cache 同时传入，则对 q_pe/k_pe 执行 RoPE 旋转编码
+- **cos_sin_cache** (Optional[torch.Tensor], 入参): 可选的旋转位置编码缓存张量，数据类型为 float32，存储预计算的余弦/正弦值，若传入且 position_ids 同时传入，则启用 RoPE 计算
+
+### 返回值
+
+无返回值，计算结果直接写入出参张量 mqa_q 与 k_cache 中。
+
+### 约束与调用
+
+- 所有输入/输出张量必须位于 CUDA 设备上
+- 输入张量（ql_nope、q_pe、kv_c_normed、k_pe）支持的数据类型：bfloat16
+- 输出张量（mqa_q、k_cache）的数据类型必须为 float8_e4m3fn
+- q_scale_inv 与 cache_scale_inv 必须为 CUDA 设备上的标量张量（size(0) == 1），数据类型必须为 float32
+- ql_nope 形状必须为 [B, H, 512]，q_pe 形状必须为 [B, H, 64]，kv_c_normed 形状必须为 [B, 512]，k_pe 形状必须为 [B, 64]
+- mqa_q 形状必须为 [B, H, 576]，且第一维（B）与第二维（H）需与 ql_nope 完全匹配
+- k_cache 必须为 3 维连续张量，形状为 [nblk, cache_block_size, 576]，且最后一维 stride 必须为 1（内存连续），第二维（cache_block_size）需与传入参数一致
+- slot_mapping 形状必须为 [B]，数据类型必须为 int64，其元素值需满足 $0 \leq \text{slotmapping}[b] < \text{nblk} \times \text{cacheblocksize}$
+- 若传入 position_ids，其形状必须为 [B]，数据类型必须为 int64；若传入 cos_sin_cache，其数据类型必须为 float32
+- position_ids 与 cos_sin_cache 需同时传入或同时不传，单独传入其中一个将触发检查错误
+- 当 num_tokens（B）为 0 时，算子直接返回，不执行任何计算
+- 算子内部通过 PDL（Programmatic Dependent Launch）机制优化 kernel 启动延迟
+
+### 调用示例
+
+```python
+import torch
+import mcoplib.op as op
+
+# 定义运行设备
+device = "cuda"
+
+# 定义算子所需的参数
+batch_size = 4          # B
+num_heads = 64          # H
+cache_block_size = 16   # 分页缓存块大小
+num_blocks = 128        # 缓存块数量
+
+# 创建输入张量：查询分量（bfloat16）
+ql_nope = torch.randn(batch_size, num_heads, 512, dtype=torch.bfloat16, device=device)
+q_pe = torch.randn(batch_size, num_heads, 64, dtype=torch.bfloat16, device=device)
+
+# 创建输入张量：KV 分量（bfloat16）
+kv_c_normed = torch.randn(batch_size, 512, dtype=torch.bfloat16, device=device)
+k_pe = torch.randn(batch_size, 64, dtype=torch.bfloat16, device=device)
+
+# 创建输出张量（FP8）
+mqa_q = torch.empty(batch_size, num_heads, 576, dtype=torch.float8_e4m3fn, device=device)
+k_cache = torch.empty(num_blocks, cache_block_size, 576, dtype=torch.float8_e4m3fn, device=device)
+
+# 创建量化缩放因子倒数（标量 float32）
+q_scale_inv = torch.tensor([0.5], dtype=torch.float32, device=device)
+cache_scale_inv = torch.tensor([0.25], dtype=torch.float32, device=device)
+
+# 创建槽位映射张量（线性槽位索引）
+slot_mapping = torch.randint(0, num_blocks * cache_block_size, (batch_size,), dtype=torch.int64, device=device)
+
+# 可选：创建 RoPE 相关张量
+position_ids = torch.arange(batch_size, dtype=torch.int64, device=device)
+max_position = 2048
+cos_sin_cache = torch.randn(max_position, 64, dtype=torch.float32, device=device)
+
+# 调用算子
+op.fused_kimi_k3_mla_decode_q_concat_kv_cache_fp8_insert(
+    ql_nope,
+    q_pe,
+    kv_c_normed,
+    k_pe,
+    mqa_q,
+    k_cache,
+    slot_mapping,
+    q_scale_inv,
+    cache_scale_inv,
+    cache_block_size,
+    position_ids,      # 若不需要 RoPE，可设为 None
+    cos_sin_cache      # 若不需要 RoPE，可设为 None
+)
+
+print("fused_kimi_k3_mla_decode_q_concat_kv_cache_fp8_insert computation completed")
+print(f"ql_nope shape: {ql_nope.shape}, dtype: {ql_nope.dtype}")
+print(f"q_pe shape: {q_pe.shape}, dtype: {q_pe.dtype}")
+print(f"mqa_q shape: {mqa_q.shape}, dtype: {mqa_q.dtype}")
+print(f"k_cache shape: {k_cache.shape}, dtype: {k_cache.dtype}")
+print(f"q_scale_inv shape: {q_scale_inv.shape}, dtype: {q_scale_inv.dtype}")
+print(f"cache_scale_inv shape: {cache_scale_inv.shape}, dtype: {cache_scale_inv.dtype}")
+print(f"slot_mapping shape: {slot_mapping.shape}, dtype: {slot_mapping.dtype}")
 ```
