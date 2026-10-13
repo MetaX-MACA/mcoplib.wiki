@@ -2169,10 +2169,10 @@ dsv3_router_gemm 算子是面向 DeepSeek-V3 系列 MoE 模型**路由层（rout
 对每个 token $i \in [0, M)$ 与专家 $e \in [0, N)$ ：
 
 $$
-\text{output}[i, e] = \sum_{d=0}^{H-1} \text{mat\_a}[i, d] \cdot \text{mat\_b}[e, d]
+\mathrm{output}[i, e] = \sum_{d=0}^{H-1} \mathrm{mat}_{a}[i, d] \cdot \mathrm{mat}_{b}[e, d]
 $$
 
-即 $\text{output} = \text{mat\_a} \cdot \text{mat\_b}^{T} \in \mathbb{R}^{M \times N}$ ，结果作为 gating 网络原始 logits，供后续路由（如模板第 28 节 `grouped_topk`）使用。
+即 $\mathrm{output} = \mathrm{mat}_{a} \cdot \mathrm{mat}_{b}^{T} \in \mathbb{R}^{M \times N}$ ，结果作为 gating 网络原始 logits，供后续路由（如模板第 28 节 `grouped_topk`）使用。
 
 ### 参数说明
 
