@@ -1699,71 +1699,77 @@ def concat_and_cache_mla_grouped(
 
 ### 功能描述
 
-concat_and_cache_mla_grouped 算子是面向 MLA（Multi-head Latent Attention）架构的分层分组 KV 缓存融合算子，将多层（Layer-wise）的 KV 压缩表示（kv_c）与位置编码分量（k_pe）沿特征维度拼接，并根据槽位映射（slot_mapping）写入对应层的分页 KV 缓存中。该算子通过单步 CUDA 核函数完成多层的特征拼接与缓存定向插入，减少解码阶段的内存读写开销与 kernel 启动次数，提升大模型推理效率。
+concat_and_cache_mla_grouped 算子是面向 MLA（Multi-head Latent Attention）架构的分层分组 KV 缓存融合算子，将多层（Layer-wise）的 KV 压缩表示（`kv_c`）与位置编码分量（`k_pe`）沿特征维度拼接，并根据槽位映射（`slot_mapping`）写入对应层的分页 KV 缓存中。该算子通过单步 CUDA 核函数完成多层的特征拼接与缓存定向插入，减少解码阶段的内存读写开销与 kernel 启动次数，提升大模型推理效率。
 
-- 计算公式：
+* 计算公式：
 
-特征拼接，将 kv_c 与 k_pe 沿最后一维（特征维度）拼接，生成完整的 KV 缓存条目：
+特征拼接，将 `kv_c` 与 `k_pe` 沿最后一维（特征维度）拼接，生成完整的 KV 缓存条目：
 
 $$
-\text{kv\_entry}[l, t, :] = \text{concat}\left(\text{kv\_c}[l, t, :], \text{k\_pe}[l, t, :]\right)
+\mathrm{kv}_{entry}[l, t, :] = \mathrm{concat}\left(\mathrm{kv}_{c}[l, t, :], \mathrm{k}_{pe}[l, t, :]\right)
 $$
 
 其中拼接后特征维度满足：
 
 $$
-d\_{\text{entry}} = d\_{\text{kv\_c}} + d\_{\text{pe}} = \text{kv\_lora\_rank} + \text{pe\_dim}
+d_{entry} = d_{kv c} + d_{k pe} = \mathrm{kv lora rank} + \mathrm{pe dim}
 $$
 
-缓存写入，根据 slot_mapping 提供的缓存槽位索引，将拼接后的 KV 条目写入对应层的分页缓存：
+缓存写入，根据 `slot_mapping` 提供的缓存槽位索引，将拼接后的 KV 条目写入对应层的分页缓存：
 
 $$
-\text{kv\_cache}\_{l}\left[\left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor, \text{slot\_mapping}[l, t] \bmod \text{block\_size}, :\right] = \text{kv\_entry}[l, t, :]
+\mathrm{kv}_{cache}(l)\left[\left\lfloor \frac{\mathrm{slot}_{mapping}[l, t]}{\mathrm{block}_{size}} \right\rfloor, \mathrm{slot}_{mapping}[l, t] \bmod \mathrm{block}_{size}, :\right] = \mathrm{concat}\left(\mathrm{kv}_{c}[l, t, :], \mathrm{k}_{pe}[l, t, :]\right)
 $$
 
 其中：
 
-- $l \in [0, L)$ ：层索引，$L$ 为层数（num_layers）
-- $t \in [0, T)$ ：token 索引，$T$ 为 token 数（num_tokens）
-- $\text{kv\_c} \in \mathbb{R}^{L \times T \times d_{\text{kv\_c}}}$ ：KV 压缩表示（LoRA 低秩投影后的特征），bf16
-- $\text{k\_pe} \in \mathbb{R}^{L \times T \times d_{\text{pe}}}$ ：键位置编码分量，bf16
-- $\text{kv\_cache\_ptrs} \in \mathbb{Z}^{L}$ ：各层 KV 缓存的基地址指针数组（int64，设备端）
-- $\text{slot\_mapping} \in \mathbb{Z}^{L \times T}$ ：缓存槽位映射张量，指定每个 token 在对应层缓存中的线性槽位索引
-- $\text{block\_size}$ ：单个缓存块的槽位数量（分页大小）
-- $\text{block\_stride}$ ：缓存块之间的步长（用于计算块基址偏移）
-- $\text{entry\_stride}$ ：单个缓存条目的步长（用于计算条目的内存偏移）
+* `l ∈ [0, L)`：层索引，`L` 为层数（num_layers）
+* `t ∈ [0, T)`：token 索引，`T` 为 token 数（num_tokens）
+* `kv_c` 维度为 `[L, T, d_kv_c]`：KV 压缩表示（LoRA 低秩投影后的特征），bf16
+* `k_pe` 维度为 `[L, T, d_pe]`：键位置编码分量，bf16
+* `kv_cache_ptrs` 维度为 `[L]`：各层 KV 缓存的基地址指针数组（int64, 设备端）
+* `slot_mapping` 维度为 `[L, T]`：缓存槽位映射张量，指定每个 token 在对应层缓存中的线性槽位索引
+* `block_size`：单个缓存块的槽位数量（分页大小）
+* `block_stride`：缓存块之间的步长（用于计算块基址偏移）
+* `entry_stride`：单个缓存条目的步长（用于计算条目内存偏移）
 
-缓存地址计算，通过 kv_cache_ptrs 获取第 $l$ 层缓存的基地址，结合槽位索引计算最终写入地址：
+缓存地址计算，通过 `kv_cache_ptrs` 获取第 `l` 层缓存的基地址，结合槽位索引计算最终写入地址：
 
 $$
-\text{addr}(l, t) = \text{kv\_cache\_ptrs}[l] + \left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor \times \text{block\_stride} + \left(\text{slot\_mapping}[l, t] \bmod \text{block\_size}\right) \times \text{entry\_stride}
+\mathrm{addr} = \mathrm{kv}_{cache ptrs}[l] + \left\lfloor \frac{\mathrm{slot}_{mapping}[l, t]}{\mathrm{block}_{size}} \right\rfloor \times \mathrm{block}_{stride} + (\mathrm{slot}_{mapping}[l, t] \bmod \mathrm{block}_{size}) \times \mathrm{entry}_{stride}
 $$
 
 ### 参数说明
 
-- **kv_c** (torch.Tensor, 入参): KV 压缩表示张量，形状为 [num_layers, num_tokens, kv_lora_rank]，数据类型为 bfloat16，存储各层待写入的 KV 特征（LoRA 低秩投影结果）
-- **k_pe** (torch.Tensor, 入参): 键位置编码分量张量，形状为 [num_layers, num_tokens, pe_dim]，数据类型为 bfloat16，存储各层待拼接的键位置特征
-- **kv_cache_ptrs** (torch.Tensor, 入参): 各层 KV 缓存基地址指针张量，形状为 [num_layers]，数据类型为 int64，存储设备端各层缓存的内存起始地址
-- **slot_mapping** (torch.Tensor, 入参): 缓存槽位映射张量，形状为 [num_layers, num_tokens]，数据类型为 int64，指定每个 token 在对应层缓存中的线性槽位索引
-- **block_size** (int, 入参): 单个缓存块的槽位数量（分页大小），用于将线性槽位索引映射为块索引与块内偏移
-- **block_stride** (int, 入参): 缓存块之间的内存步长（字节或元素数），用于计算块基址偏移
-- **entry_stride** (int, 入参): 单个缓存条目的内存步长（字节或元素数），用于计算条目的内存偏移
+* `kv_c` (torch.Tensor, 入参): KV 压缩表示张量，形状为 `[num_layers, num_tokens, kv_lora_rank]`，数据类型为 bfloat16，存储各层待写入的 KV 特征（LoRA 低秩投影结果）
+* `k_pe` (torch.Tensor, 入参): 键位置编码分量张量，形状为 `[num_layers, num_tokens, pe_dim]`，数据类型为 bfloat16，存储各层待拼接的键位置特征
+* `kv_cache_ptrs` (torch.Tensor, 入参): 各层 KV 缓存基地址指针张量，形状为 `[num_layers]`，数据类型为 int64，存储设备端各层缓存的内存起始地址
+* `slot_mapping` (torch.Tensor, 入参): 缓存槽位映射张量，形状为 `[num_layers, num_tokens]`，数据类型为 int64，指定每个 token 在对应层缓存中的线性槽位索引
+* `block_size` (int, 入参): 单个缓存块的槽位数量（分页大小）
+* `block_stride` (int, 入参): 缓存块之间的步长（用于计算块基址偏移）
+* `entry_stride` (int, 入参): 单个缓存条目的步长（用于计算条目内存偏移）
 
 ### 返回值
 
-无返回值，计算结果直接写入 kv_cache_ptrs 指向的各层 KV 缓存中。
+无返回值，计算结果直接写入 `kv_cache_ptrs` 指向的各层 KV 缓存中。
 
 ### 约束与调用
 
-- 所有输入张量必须位于 CUDA 设备上
-- 支持的数据类型：bfloat16（at::ScalarType::BFloat16）
-- kv_c 必须为 3 维张量，形状为 [num_layers, num_tokens, kv_lora_rank]
-- k_pe 必须为 3 维张量，形状为 [num_layers, num_tokens, pe_dim]，且第一维（num_layers）与第二维（num_tokens）需与 kv_c 完全匹配
-- kv_cache_ptrs 必须为 1 维张量，形状为 [num_layers]，数据类型为 int64，存储设备端有效的缓存基地址
-- slot_mapping 必须为 2 维张量，形状为 [num_layers, num_tokens]，数据类型为 int64，其元素值需满足 $0 \leq \text{slot\_mapping}[l, t] < \text{max\_cache\_size}$
-- block_size、block_stride、entry_stride 必须为正整数，且满足内存布局一致性约束
-- 算子内部通过 PDL（Programmatic Dependent Launch）机制优化 kernel 启动延迟
-- 当 num_tokens 为 0 时，算子直接返回，不执行任何计算
+* 所有输入张量必须位于 CUDA 设备上
+* 支持的数据类型：bfloat16 (at::ScalarType::BFloat16)
+* `kv_c` 必须为 3 维张量，形状为 `[num_layers, num_tokens, kv_lora_rank]`
+* `k_pe` 必须为 3 维张量，形状为 `[num_layers, num_tokens, pe_dim]`，且第一维（num_layers）与第二维（num_tokens）需与 `kv_c` 完全匹配
+* `kv_cache_ptrs` 必须为 1 维张量，形状为 `[num_layers]`，数据类型为 int64，存储设备端有效的缓存基地址
+* `slot_mapping` 必须为 2 维张量，形状为 `[num_layers, num_tokens]`，数据类型为 int64，其元素值需满足：
+
+$$
+0 \leq \mathrm{slot}_{mapping}[l, t] < \mathrm{max}_{cache size}
+$$
+
+* `block_size`、`block_stride`、`entry_stride` 必须为正整数，且满足内存布局一致性约束
+* 算子内部通过 PDL (Programmatic Dependent Launch) 机制优化 kernel 启动延迟
+* 当 `num_tokens` 为 0 时，算子直接返回，不执行任何计算
+
 
 ### 调用示例
 
