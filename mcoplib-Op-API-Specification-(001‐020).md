@@ -1,6 +1,10 @@
+
+
 ## 1. fused_bias_dropout
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_bias_dropout(
@@ -25,12 +29,15 @@ $$
 - $[i_1, i_2, ..., i_n]$ ：张量任意位置的多维索引，满足 $0 \leq i_k < s_k$ （ $k = 1, 2, ..., n$ ），覆盖张量所有元素
 - $+$ ：逐元素加法运算符号
 ### 参数说明
+
 - **input** (at:: Tensor, 入参): 基础输入张量，用于参与逐元素相加运算，形状需与 residual 完全一致
 - **residual** (at:: Tensor, 入参): 残差/偏置张量，用于与 input 执行逐元素相加，形状、数据类型需与 input 完全匹配
 - **dropout_prob** (float, 入参): dropout 随机丢弃概率，当前版本仅支持取值为 0.0
 ### 返回值
+
 at::Tensor: 输出张量，形状与 input、residual 完全一致，存储 input 与 residual 逐元素相加的结果（当前无 dropout 处理）
 ### 约束与调用
+
 - 所有张量必须位于 CUDA 设备上
 - input 与 residual 的形状、数据类型必须完全一致
 - dropout_prob 仅支持取值为 0.0，非 0 值的 dropout 功能暂未实现
@@ -65,7 +72,7 @@ print(f"Data type: {output_tensor.dtype}")
 ```
 ## 2. fused_rope_fwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_rope_fwd(
@@ -153,7 +160,7 @@ print(f"Output QKV shape: {output_qkv.shape}")  # 应与输入qkv形状一致
 ```
 ## 3. fused_rope_bwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_rope_bwd(
@@ -241,7 +248,7 @@ print(f"Output QKV gradient shape: {output_qkv_grad.shape}")
 ```
 ## 4. fused_bias_swiglu_fwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_bias_swiglu_fwd(
@@ -320,7 +327,7 @@ print(f"Device: {output_tensor.device}")
 ```
 ## 5. fused_bias_swiglu_bwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_bias_swiglu_bwd(
@@ -424,7 +431,7 @@ print(f"Device: {grad_input.device}")
 ```
 ## 6. fused_repeat_kv_fwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_repeat_kv_fwd(
@@ -538,7 +545,7 @@ print(f"输出张量形状: {output_fwd.shape}")
 ```
 ## 7. fused_repeat_kv_bwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_repeat_kv_bwd(
@@ -690,7 +697,7 @@ print(f"输出张量形状: {output_bwd.shape}")
 ```
 ## 8. fused_gelu_fwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_gelu_fwd(
@@ -758,7 +765,7 @@ print(f"输出output_fwd形状: {output_fwd.shape}")
 ```
 ## 9. fused_gelu_bwd
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def fused_gelu_bwd(
@@ -840,7 +847,7 @@ print(f"输出output_bwd形状: {output_bwd.shape}")
 ```
 ## 10. moe_swiglu_dynamic_quantize
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def moe_swiglu_dynamic_quantize(
@@ -985,7 +992,7 @@ print(f"Output per_tokens_scale shape: {per_tokens_scale.shape}, data type: {per
 ```
 ## 11. moe_softmax_topk
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def moe_softmax_topk(
@@ -1105,7 +1112,7 @@ print(topk_indices[:2])
 ```
 ## 12. rms_norm_dynamic_per_token_quant
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def rms_norm_dynamic_per_token_quant(
@@ -1243,7 +1250,7 @@ print(f"After-normalization tensor shape: {after_norm.shape}")
 ```
 ## 13. head_rms_norm
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def head_rms_norm(
@@ -1357,7 +1364,7 @@ print(f"Output tensor 'out' shape: {out.shape}, dtype: {out.dtype}")
 ```
 ## 14. rms_norm
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def rms_norm(
@@ -1476,7 +1483,7 @@ print(f"After-residual tensor shape: {after_res.shape}")
 ```
 ## 15. all_reduce_max
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def all_reduce_max(
@@ -1541,7 +1548,7 @@ print(f"Standard output: {standard_output[:5].cpu()}")
 ```
 ## 16. all_reduce_sum
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def all_reduce_sum(
@@ -1608,7 +1615,7 @@ print(f"Standard output: {standard_output[:5].cpu()}")
 ```
 ## 17. moe_gather
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def moe_gather(
@@ -1670,145 +1677,169 @@ print(f"Scatter tokens shape: {scatter_tokens.shape}")
 print(f"Scatter tokens offset shape: {scatter_tokens_offset.shape}")
 print(f"Convergent tokens shape: {convergent_tokens.shape}")
 ```
-## 18. rotary_embeding
+## 18. concat_and_cache_mla_grouped
+
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+
+- Metax C500/C550/C588/C600/C600U/C600UL 系列
+
 ### 接口原型
+
 ```python
-def rotary_embedding(
-    packed_qkv: torch.Tensor,
-    q_len: torch.Tensor,
-    accum_q_lens: torch.Tensor,
-    cache_lens: torch.Tensor,
-    cos: torch.Tensor,
-    sin: torch.Tensor,
-    output: torch.Tensor,
-    q_head_num: int,
-    kv_head_num: int,
-    rope_offset: int = 0
+def concat_and_cache_mla_grouped(
+    kv_c: torch.Tensor,
+    k_pe: torch.Tensor,
+    kv_cache_ptrs: torch.Tensor,
+    slot_mapping: torch.Tensor,
+    block_size: int,
+    block_stride: int,
+    entry_stride: int
 ) -> None
 ```
+
 ### 功能描述
-rotary_embedding 算子实现了旋转位置编码（Rotary Position Embedding）操作。该算子将位置信息通过预计算的余弦（cos）和正弦（sin）张量编码到打包的查询与键向量（packed_qkv）中，为 Transformer 模型中的注意力机制提供位置感知能力，常用于处理序列数据的位置依赖关系。
+
+concat_and_cache_mla_grouped 算子是面向 MLA（Multi-head Latent Attention）架构的分层分组 KV 缓存融合算子，将多层（Layer-wise）的 KV 压缩表示（kv_c）与位置编码分量（k_pe）沿特征维度拼接，并根据槽位映射（slot_mapping）写入对应层的分页 KV 缓存中。该算子通过单步 CUDA 核函数完成多层的特征拼接与缓存定向插入，减少解码阶段的内存读写开销与 kernel 启动次数，提升大模型推理效率。
+
 - 计算公式：
-旋转位置编码（RoPE）对向量的偶数/奇数维度分别执行旋转操作，对于维度为 $d$ （head_dim）的向量 $x$ （查询/键向量）、位置为 $m$ 、旋转维度为 $rot\_dim$ （满足 $rot\_dim \leq d$ 且通常 $rot\_dim = d/2$ ），旋转后的向量 $x_{\text{rot}}(m)$ 计算公式为：
+
+特征拼接，将 kv_c 与 k_pe 沿最后一维（特征维度）拼接，生成完整的 KV 缓存条目：
 
 $$
-\begin{cases}
-x_{\text{rot}, 2i}(m) = x_{2i} \cdot \cos(\theta_i \cdot m) - x_{2i+1} \cdot \sin(\theta_i \cdot m) \\
-x_{\text{rot}, 2i+1}(m) = x_{2i} \cdot \sin(\theta_i \cdot m) + x_{2i+1} \cdot \cos(\theta_i \cdot m)
-\end{cases}
+\text{kv\_entry}[l, t, :] = \text{concat}\left(\text{kv\_c}[l, t, :], \text{k\_pe}[l, t, :]\right)
 $$
 
-其中旋转基 $\theta_i$ 的定义为：
+其中拼接后特征维度满足：
 
 $$
-\theta_i = \frac{1}{10000^{2i/d}}, \quad i \in [0, \frac{rot\_dim}{2})
+d_{\text{entry}} = d_{\text{kv\_c}} + d_{\text{pe}} = \text{kv\_lora\_rank} + \text{pe\_dim}
 $$
 
-考虑偏移量和缓存约束，实际参与旋转编码的位置 $m$ 由序列位置与旋转偏移量（rope_offset）叠加得到：
+缓存写入，根据 slot_mapping 提供的缓存槽位索引，将拼接后的 KV 条目写入对应层的分页缓存：
 
 $$
-m = \text{pos} + \text{rope\\_offset}
+\text{kv\_cache}_{l}\left[\left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor, \text{slot\_mapping}[l, t] \bmod \text{block\_size}, :\right] = \text{kv\_entry}[l, t, :]
 $$
 
-其中 $\text{pos}$ 为序列原始位置索引，由 $\text{accum\\_q\\_lens}$ （累积查询长度）和 $\text{cache\\_lens}$ （缓存长度）推导，且满足：
-
-$$
-\text{pos} \in [0, \text{cache\\_lens} + q\_len)
-$$
-
-算子输入 $\text{packed\\_qkv}$ 包含查询（Q）和键（K）向量，拆分后分别应用 RoPE：
-
-$$
-\text{packed\\_qkv} = [Q; K]
-$$
-
-其中 $Q \in \mathbb{R}^{q\_len \times q\_head\_num \times d}$ ， $K \in \mathbb{R}^{q\_len \times kv\_head\_num \times d}$ ；编码后输出张量为：
-
-$$
-\text{output} = [Q_{\text{rot}}; K_{\text{rot}}]
-$$
-
-对于分组查询注意力（GQA）配置，键值头数与查询头数满足：
-
-$$
-kv\_head\_num = \frac{q\_head\_num}{G}
-$$
-
-其中 $G$ 为组数（MQA 场景下 $G = q\_head\_num$ ，即 $kv\_head\_num = 1$ ）。
 其中：
-- $x_{2i}/x_{2i+1}$ ：原始向量的第 $2i$/第 $2i+1$ 维元素
-- $x_{\text{rot}, 2i}/x_{\text{rot}, 2i+1}$ ：旋转后向量的第 $2i$/第 $2i+1$ 维元素
-- $d$ ：头维度（head_dim），即单个注意力头的特征维度
-- $rot\_dim$ ：旋转维度，满足 $rot\_dim \leq d$
-- $q\_len$ ：查询序列长度
-- $q\_head\_num$ ：查询注意力头数
-- $kv\_head\_num$ ：键/值注意力头数
-- $\text{rope\\_offset}$ ：旋转编码偏移量，用于增量推理等场景
-- $\text{pos}$ ：序列原始位置索引，由 $\text{accum\\_q\\_lens}$ 和 $\text{cache\\_lens}$ 计算得到
-- $G$ ：GQA 分组数，为正整数
+
+- $l \in [0, L)$ ：层索引，$L$ 为层数（num_layers）
+- $t \in [0, T)$ ：token 索引，$T$ 为 token 数（num_tokens）
+- $\text{kv\_c} \in \mathbb{R}^{L \times T \times d_{\text{kv\_c}}}$ ：KV 压缩表示（LoRA 低秩投影后的特征），bf16
+- $\text{k\_pe} \in \mathbb{R}^{L \times T \times d_{\text{pe}}}$ ：键位置编码分量，bf16
+- $\text{kv\_cache\_ptrs} \in \mathbb{Z}^{L}$ ：各层 KV 缓存的基地址指针数组（int64，设备端）
+- $\text{slot\_mapping} \in \mathbb{Z}^{L \times T}$ ：缓存槽位映射张量，指定每个 token 在对应层缓存中的线性槽位索引
+- $\text{block\_size}$ ：单个缓存块的槽位数量（分页大小）
+- $\text{block\_stride}$ ：缓存块之间的步长（用于计算块基址偏移）
+- $\text{entry\_stride}$ ：单个缓存条目的步长（用于计算条目的内存偏移）
+
+缓存地址计算，通过 kv_cache_ptrs 获取第 $l$ 层缓存的基地址，结合槽位索引计算最终写入地址：
+
+$$
+\text{addr}(l, t) = \text{kv\_cache\_ptrs}[l] + \left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor \times \text{block\_stride} + \left(\text{slot\_mapping}[l, t] \bmod \text{block\_size}\right) \times \text{entry\_stride}
+$$
+
 ### 参数说明
-- **packed_qkv** (at::Tensor, 入参): 打包的查询与键向量张量，形状为[num_tokens, total_head_num, head_dim]
-- **q_len** (at::Tensor, 入参): 查询序列长度张量
-- **accum_q_lens** (at::Tensor, 入参): 累积的查询长度张量，用于定位序列位置偏移
-- **cache_lens** (at::Tensor, 入参): 缓存长度张量，用于确定有效序列范围
-- **cos** (at::Tensor, 入参): 预计算的余弦值张量，用于旋转编码计算
-- **sin** (at::Tensor, 入参): 预计算的正弦值张量，用于旋转编码计算
-- **output** (at::Tensor, 出参): 输出张量，存储应用旋转编码后的结果
-- **q_head_num** (int, 入参): 查询头的数量
-- **kv_head_num** (int, 入参): 键值头的数量
-- **rope_offset** (int, 入参): 旋转偏移量，用于调整位置编码的起始位置，默认值为 0
+
+- **kv_c** (torch.Tensor, 入参): KV 压缩表示张量，形状为 [num_layers, num_tokens, kv_lora_rank]，数据类型为 bfloat16，存储各层待写入的 KV 特征（LoRA 低秩投影结果）
+- **k_pe** (torch.Tensor, 入参): 键位置编码分量张量，形状为 [num_layers, num_tokens, pe_dim]，数据类型为 bfloat16，存储各层待拼接的键位置特征
+- **kv_cache_ptrs** (torch.Tensor, 入参): 各层 KV 缓存基地址指针张量，形状为 [num_layers]，数据类型为 int64，存储设备端各层缓存的内存起始地址
+- **slot_mapping** (torch.Tensor, 入参): 缓存槽位映射张量，形状为 [num_layers, num_tokens]，数据类型为 int64，指定每个 token 在对应层缓存中的线性槽位索引
+- **block_size** (int, 入参): 单个缓存块的槽位数量（分页大小），用于将线性槽位索引映射为块索引与块内偏移
+- **block_stride** (int, 入参): 缓存块之间的内存步长（字节或元素数），用于计算块基址偏移
+- **entry_stride** (int, 入参): 单个缓存条目的内存步长（字节或元素数），用于计算条目的内存偏移
+
 ### 返回值
-无返回值，计算结果直接写入 output 张量中
+
+无返回值，计算结果直接写入 kv_cache_ptrs 指向的各层 KV 缓存中。
+
 ### 约束与调用
-- 所有张量必须位于 CUDA 设备上
-- 旋转维度（通常为 head_dim 的一半）必须小于等于头维度（head_dim）
-- cos 和 sin 张量必须有足够的大小以支持所有位置偏移量（包括 rope_offset）
-- 序列位置加上 rope_offset 后必须在 cos 和 sin 缓存的有效范围内
-- 支持的数据类型：float16, bfloat16, float32
+
+- 所有输入张量必须位于 CUDA 设备上
+- 支持的数据类型：bfloat16（at::ScalarType::BFloat16）
+- kv_c 必须为 3 维张量，形状为 [num_layers, num_tokens, kv_lora_rank]
+- k_pe 必须为 3 维张量，形状为 [num_layers, num_tokens, pe_dim]，且第一维（num_layers）与第二维（num_tokens）需与 kv_c 完全匹配
+- kv_cache_ptrs 必须为 1 维张量，形状为 [num_layers]，数据类型为 int64，存储设备端有效的缓存基地址
+- slot_mapping 必须为 2 维张量，形状为 [num_layers, num_tokens]，数据类型为 int64，其元素值需满足 $0 \leq \text{slot\_mapping}[l, t] < \text{max\_cache\_size}$
+- block_size、block_stride、entry_stride 必须为正整数，且满足内存布局一致性约束
+- 算子内部通过 PDL（Programmatic Dependent Launch）机制优化 kernel 启动延迟
+- 当 num_tokens 为 0 时，算子直接返回，不执行任何计算
+
 ### 调用示例
+
 ```python
 import torch
-import mcoplib.op as op 
+import mcoplib.op as op
+
+# 定义运行设备
 device = "cuda"
-num_seqs = 4
-q_head_num = 32
-kv_head_num = 8
-head_size = 128
-max_seq_len = 2048
-rope_offset = 0
-seq_lens_list = [128, 64, 256, 32]
-num_tokens = sum(seq_lens_list)
-total_head_num = q_head_num + 2 * kv_head_num 
-#创建输入
-packed_qkv = torch.randn(num_tokens, total_head_num, head_size, dtype=torch.bfloat16, device=device)
-cos = torch.randn(max_seq_len, head_size, dtype=torch.float32, device=device)
-sin = torch.randn(max_seq_len, head_size, dtype=torch.float32, device=device)
-#创建输出
-out = torch.empty_like(packed_qkv)
-q_len = torch.tensor(seq_lens_list, dtype=torch.int32, device=device)
-accum_q_lens = torch.tensor([0] + seq_lens_list, dtype=torch.int32, device=device).cumsum(0, dtype=torch.int32)
-cache_lens = torch.zeros(num_seqs, dtype=torch.int32, device=device)
-# 调用rotary_embedding operator算子
-op.rotary_embedding(
-    packed_qkv,
-    q_len,
-    accum_q_lens,
-    cache_lens,
-    cos,
-    sin,
-    out,
-    q_head_num,
-    kv_head_num,
-    rope_offset
+
+# 定义算子所需的参数
+num_layers = 4          # L
+num_tokens = 8          # T
+kv_lora_rank = 512      # kv_c 特征维度
+pe_dim = 64             # k_pe 特征维度
+block_size = 16         # 分页缓存块大小
+num_blocks = 128        # 缓存块数量
+
+# 创建输入张量：KV 压缩表示
+kv_c = torch.randn(
+    num_layers, num_tokens, kv_lora_rank,
+    dtype=torch.bfloat16, device=device
 )
-print("\nRotary embedding computation completed successfully")
-print(f"Final output shape: {out.shape}")
+
+# 创建输入张量：键位置编码分量
+k_pe = torch.randn(
+    num_layers, num_tokens, pe_dim,
+    dtype=torch.bfloat16, device=device
+)
+
+# 创建各层 KV 缓存（模拟分页缓存）
+entry_dim = kv_lora_rank + pe_dim  # 576
+kv_caches = [
+    torch.zeros(num_blocks, block_size, entry_dim, dtype=torch.bfloat16, device=device)
+    for _ in range(num_layers)
+]
+
+# 创建缓存基地址指针张量（存储各层缓存的起始地址）
+# 注意：实际使用中应使用 torch.data_ptr() 获取设备端地址
+kv_cache_ptrs = torch.tensor(
+    [cache.data_ptr() for cache in kv_caches],
+    dtype=torch.int64, device=device
+)
+
+# 创建槽位映射张量（线性槽位索引）
+slot_mapping = torch.randint(
+    0, num_blocks * block_size,
+    (num_layers, num_tokens),
+    dtype=torch.int64, device=device
+)
+
+# 计算步长参数（以元素为单位）
+block_stride = block_size * entry_dim  # 块内总元素数
+entry_stride = entry_dim               # 单条目元素数
+
+# 调用 concat_and_cache_mla_grouped 算子
+op.concat_and_cache_mla_grouped(
+    kv_c,
+    k_pe,
+    kv_cache_ptrs,
+    slot_mapping,
+    block_size,
+    block_stride,
+    entry_stride
+)
+
+print("concat_and_cache_mla_grouped computation completed")
+print(f"kv_c shape: {kv_c.shape}, dtype: {kv_c.dtype}")
+print(f"k_pe shape: {k_pe.shape}, dtype: {k_pe.dtype}")
+print(f"kv_cache_ptrs shape: {kv_cache_ptrs.shape}, dtype: {kv_cache_ptrs.dtype}")
+print(f"slot_mapping shape: {slot_mapping.shape}, dtype: {slot_mapping.dtype}")
+print(f"block_size: {block_size}, block_stride: {block_stride}, entry_stride: {entry_stride}")
 ```
 ## 19. store_kv_cache_cuda_interface
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def store_kv_cache_cuda_interface(
@@ -1989,7 +2020,7 @@ print(f"K Cache shape: {k_cache.shape}")
 ```
 ## 20. moe_scatter_dynamic_quant
 ### 支持的产品型号
-- Metax C500/C550/C588/C600
+- Metax C500/C550/C588/C600 系列
 ### 接口原型
 ```python
 def moe_scatter_dynamic_quant(
