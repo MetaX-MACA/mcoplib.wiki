@@ -1712,13 +1712,13 @@ $$
 其中拼接后特征维度满足：
 
 $$
-d_{\text{entry}} = d_{\text{kv\_c}} + d_{\text{pe}} = \text{kv\_lora\_rank} + \text{pe\_dim}
+d\_{\text{entry}} = d\_{\text{kv\_c}} + d\_{\text{pe}} = \text{kv\_lora\_rank} + \text{pe\_dim}
 $$
 
 缓存写入，根据 slot_mapping 提供的缓存槽位索引，将拼接后的 KV 条目写入对应层的分页缓存：
 
 $$
-\text{kv\_cache}_{l}\left[\left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor, \text{slot\_mapping}[l, t] \bmod \text{block\_size}, :\right] = \text{kv\_entry}[l, t, :]
+\text{kv\_cache}\_{l}\left[\left\lfloor \frac{\text{slot\_mapping}[l, t]}{\text{block\_size}} \right\rfloor, \text{slot\_mapping}[l, t] \bmod \text{block\_size}, :\right] = \text{kv\_entry}[l, t, :]
 $$
 
 其中：
