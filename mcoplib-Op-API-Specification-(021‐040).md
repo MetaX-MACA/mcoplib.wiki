@@ -5,6 +5,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -100,6 +102,8 @@ print(f"Computed scales shape: {scales.shape}, dtype: {scales.dtype}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -220,6 +224,8 @@ print(f"Output tensor dtype: {output.dtype}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -338,6 +344,8 @@ print(f"Gradient output dtype: {grad_output.dtype}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -507,6 +515,8 @@ print(f"Quantized Output Shape: {output_quant_int8.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -651,6 +661,8 @@ print(f"Output max val: {out.max().item()}, Output min val: {out.min().item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -818,6 +830,8 @@ print(f"Valid index size: {valid_idx_size.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -950,6 +964,8 @@ print(f"Output shape: {output.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -1039,6 +1055,8 @@ print(f"Output shape: {out.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 
 ### 接口原型
 
@@ -1167,6 +1185,8 @@ print(f"Output shape: {out.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1293,6 +1313,8 @@ print(f"Output shape: {output.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1429,6 +1451,8 @@ print(f"Output shape: {output.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1597,6 +1621,8 @@ print(f"Routing Weights: {out_routing_weights[0].tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -1694,6 +1720,8 @@ print(f"Modified CPU Value[0]: {cpu_tensor[0].item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1896,6 +1924,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2115,6 +2145,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2250,6 +2282,8 @@ print(f"Output LSE Mean: {output_lse.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -2397,6 +2431,8 @@ print(f"Column Count Mean: {column_count.float().mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -2547,6 +2583,8 @@ print(f"Column Count Max: {column_count.max().item()}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2647,6 +2685,8 @@ print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
