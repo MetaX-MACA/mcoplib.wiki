@@ -3,6 +3,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -131,6 +133,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -264,6 +268,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -384,6 +390,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -549,6 +557,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -741,6 +751,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -816,6 +828,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ## 算子注册接口
 
@@ -895,6 +909,8 @@ Y = torch.ops.custom.ggml_moe_a8(X, W, sorted_token_ids, expert_ids, num_tokens_
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1003,6 +1019,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1080,6 +1098,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1173,6 +1193,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1247,6 +1269,8 @@ print("mnnvl_lamport_all_gather: Requires CustomAllreduce context")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1313,6 +1337,8 @@ print("mnnvl_lamport_reduce_scatter: Requires CustomAllreduce context")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1397,6 +1423,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1481,6 +1509,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1559,6 +1589,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1614,6 +1646,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1712,6 +1746,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1810,6 +1846,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1885,6 +1923,8 @@ print("computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
