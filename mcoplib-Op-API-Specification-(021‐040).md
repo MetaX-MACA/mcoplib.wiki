@@ -1428,7 +1428,7 @@ print(f"Output shape: {output.shape}")
 
 ### 支持的产品型号
 
-- 支持 CUDA 的 GPU 设备（如 NVIDIA A100、H100 等）
+- Metax C500/C550/C588/C600 系列
 
 ### 接口原型
 
