@@ -3,6 +3,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -127,6 +129,8 @@ print(f"Selected experts shape: {out_selected_experts.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -238,6 +242,8 @@ print(f"Quantization scales shape: {scale.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -353,6 +359,8 @@ print(f"Output shape: {output.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- SGLang
 
 ### 接口原型
 
@@ -507,6 +515,8 @@ print(f"Accepted token count: {accept_token_num}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -633,6 +643,8 @@ print(f"Updated accept_token_num: {accept_token_num}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -772,6 +784,8 @@ print(f"Next Sibling Index shape: {retrive_next_sibling.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -916,6 +930,8 @@ print(f"retrive_index sample: {retrive_index[0, :5]}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1028,6 +1044,8 @@ print(f"Output packed tensor (uint8) shape: {y.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1174,6 +1192,8 @@ print(f"Number of blocks transferred: {src_indices.shape[0]}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1329,6 +1349,8 @@ print(f"Destination Value buffer shape: {dst_v.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1522,6 +1544,8 @@ print(f"Transferred blocks count: {num_blocks}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1657,6 +1681,8 @@ print(f"item_size: {item_size} | 张量dtype字节数: {src_k_ptrs.element_size(
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1806,6 +1832,8 @@ print("transfer_kv_all_layer_lf_pf computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1967,6 +1995,8 @@ print("transfer_kv_all_layer_lf_ph computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2070,6 +2100,8 @@ print("transfer_kv_per_layer_mla computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2182,6 +2214,8 @@ print("transfer_kv_per_layer_mla_pf_lf computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2306,6 +2340,8 @@ print("transfer_kv_all_layer_mla computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2435,6 +2471,8 @@ print("transfer_kv_all_layer_mla_lf_pf computation completed")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2580,6 +2618,8 @@ print(f"Dest Indices Shape:                  {dst_indices.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
