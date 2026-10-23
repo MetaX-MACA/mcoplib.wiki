@@ -5,6 +5,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -117,6 +119,8 @@ print(f"Max Difference: {diff.item():.6f}")
 ### 支持的产品型号
 
 - Metax C500/C550 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -228,6 +232,8 @@ print(f"Max difference: {diff.item():.6f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -328,6 +334,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -442,6 +450,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -573,6 +583,8 @@ print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -666,6 +678,8 @@ print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ### 支持的产品型号
 
 Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -759,6 +773,8 @@ print(f"Max difference from torch.nn.functional.gelu(tanh): {diff.item():.6e}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -849,6 +865,8 @@ print(f"Output Mean: {output_tensor.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -996,6 +1014,8 @@ print(f"Output RMS mean (should be approx 1.0): {rms_value.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1105,6 +1125,8 @@ print(f"Sample logit after (Sequence 0, Token 100): {logits[0, 100].item():.4f}"
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1229,6 +1251,8 @@ print(f"Output non-zero count: {out.count_nonzero().item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1350,6 +1374,8 @@ print(f"Output shape: {out_tensor.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1493,6 +1519,8 @@ print(f"Query Output Mean: {query.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1616,6 +1644,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1733,6 +1763,8 @@ print(f"Output Mean: {output.mean().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1850,6 +1882,8 @@ print(f"Output shape: {output.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -1949,6 +1983,8 @@ print(f"reg_buffer_sz_bytes: {reg_buffer_sz_bytes}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -2055,6 +2091,8 @@ print(f"reg_buffer_sz_bytes: {reg_buffer_sz_bytes}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 算子注册接口
 
@@ -2139,6 +2177,8 @@ torch.ops.custom.dsv3_fused_a_gemm(output, mat_a, mat_b, enable_pdl=False)
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
