@@ -3,6 +3,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -139,6 +141,8 @@ print(f"Updated new_kv shape: {new_kv.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -194,6 +198,8 @@ print(f"Meta Size required: {size_in_bytes} bytes")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -281,6 +287,8 @@ print(f"初始化完成，State Pointer: {state_ptr}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -382,6 +390,8 @@ if hasattr(torch.ops.sgl_kernel, "dispose"):
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -518,6 +528,8 @@ print(f"Updated new_kv shape: {new_kv.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -631,6 +643,8 @@ print(f"Output Mean: {output.float().mean().item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -739,6 +753,8 @@ print(f"Output LSE Mean: {output_lse.mean().item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -859,6 +875,8 @@ print(f"Output Max Diff: {diff_output.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -981,6 +999,8 @@ print(f"K_RoPE Shape: {k_rope.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1115,6 +1135,8 @@ print("执行成功。")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1207,6 +1229,8 @@ print(f"Diff: {diff.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1316,6 +1340,8 @@ print(f"Diff RoPE: {diff_rope.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1419,6 +1445,8 @@ print(f"Diff: {diff.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1527,6 +1555,8 @@ print(f"Reference Indices (Batch 0, Top 5): {ref_indices[0, :5].tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1623,6 +1653,8 @@ print(f"Output Sample (Batch 0, Top 5): {dst_page_table[0, :5].tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1719,6 +1751,8 @@ print(f"Sample Indices (First 5): {output_indices.flatten()[:5].tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1807,6 +1841,8 @@ print(f"Max Diff: {diff.item()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1911,6 +1947,8 @@ print(f"TopK IDs Shape: {topk_ids.shape}")         # Should be [NUM_TOKENS, TOPK
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2033,6 +2071,8 @@ print(f"Source Indices: {src_idx.tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
