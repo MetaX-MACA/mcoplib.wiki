@@ -76,6 +76,8 @@ print(f"Data type: {output_tensor.dtype}")
 ## 2. fused_rope_fwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_rope_fwd(
@@ -164,6 +166,8 @@ print(f"Output QKV shape: {output_qkv.shape}")  # 应与输入qkv形状一致
 ## 3. fused_rope_bwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_rope_bwd(
@@ -252,6 +256,8 @@ print(f"Output QKV gradient shape: {output_qkv_grad.shape}")
 ## 4. fused_bias_swiglu_fwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_bias_swiglu_fwd(
@@ -331,6 +337,8 @@ print(f"Device: {output_tensor.device}")
 ## 5. fused_bias_swiglu_bwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_bias_swiglu_bwd(
@@ -435,6 +443,8 @@ print(f"Device: {grad_input.device}")
 ## 6. fused_repeat_kv_fwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_repeat_kv_fwd(
@@ -549,6 +559,8 @@ print(f"输出张量形状: {output_fwd.shape}")
 ## 7. fused_repeat_kv_bwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_repeat_kv_bwd(
@@ -701,6 +713,8 @@ print(f"输出张量形状: {output_bwd.shape}")
 ## 8. fused_gelu_fwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_gelu_fwd(
@@ -769,6 +783,8 @@ print(f"输出output_fwd形状: {output_fwd.shape}")
 ## 9. fused_gelu_bwd
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_gelu_bwd(
@@ -851,6 +867,8 @@ print(f"输出output_bwd形状: {output_bwd.shape}")
 ## 10. moe_swiglu_dynamic_quantize
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 ### 接口原型
 ```python
 def moe_swiglu_dynamic_quantize(
@@ -996,6 +1014,8 @@ print(f"Output per_tokens_scale shape: {per_tokens_scale.shape}, data type: {per
 ## 11. moe_softmax_topk
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 ### 接口原型
 ```python
 def moe_softmax_topk(
@@ -1116,6 +1136,8 @@ print(topk_indices[:2])
 ## 12. rms_norm_dynamic_per_token_quant
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def rms_norm_dynamic_per_token_quant(
@@ -1254,6 +1276,8 @@ print(f"After-normalization tensor shape: {after_norm.shape}")
 ## 13. head_rms_norm
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def head_rms_norm(
@@ -1368,6 +1392,8 @@ print(f"Output tensor 'out' shape: {out.shape}, dtype: {out.dtype}")
 ## 14. rms_norm
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def rms_norm(
@@ -1487,6 +1513,8 @@ print(f"After-residual tensor shape: {after_res.shape}")
 ## 15. all_reduce_max
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 ### 接口原型
 ```python
 def all_reduce_max(
@@ -1552,6 +1580,8 @@ print(f"Standard output: {standard_output[:5].cpu()}")
 ## 16. all_reduce_sum
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 ### 接口原型
 ```python
 def all_reduce_sum(
@@ -1619,6 +1649,8 @@ print(f"Standard output: {standard_output[:5].cpu()}")
 ## 17. moe_gather
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 ### 接口原型
 ```python
 def moe_gather(
@@ -1685,6 +1717,8 @@ print(f"Convergent tokens shape: {convergent_tokens.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1849,6 +1883,8 @@ print(f"block_size: {block_size}, block_stride: {block_stride}, entry_stride: {e
 ## 19. store_kv_cache_cuda_interface
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 ### 接口原型
 ```python
 def store_kv_cache_cuda_interface(
@@ -2030,6 +2066,8 @@ print(f"K Cache shape: {k_cache.shape}")
 ## 20. moe_scatter_dynamic_quant
 ### 支持的产品型号
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 ### 接口原型
 ```python
 def moe_scatter_dynamic_quant(
