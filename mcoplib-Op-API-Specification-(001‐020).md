@@ -5,6 +5,9 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+
+### 层次组织
+- LMDeploy
 ### 接口原型
 ```python
 def fused_bias_dropout(
