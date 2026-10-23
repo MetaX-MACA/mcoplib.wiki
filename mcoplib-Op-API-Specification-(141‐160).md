@@ -3,6 +3,8 @@
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -162,6 +164,8 @@ print(f"Source Indices Shape:          {src_indices.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -271,6 +275,8 @@ print("="*40)
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -382,6 +388,8 @@ print("="*40)
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -498,6 +506,8 @@ print("Computation completed successfully!")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -642,6 +652,8 @@ print(f"Conv states tensor shape: {conv_states.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -775,6 +787,8 @@ print(f"Updated kv_a shape: {kv_a.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -899,6 +913,8 @@ print(f"Updated kv shape: {kv.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -1009,6 +1025,8 @@ print("="*40)
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -1096,6 +1114,8 @@ print(f"Selected Wgts: {topk_weights[0].tolist()}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- Common
 
 ### 接口原型
 
@@ -1256,6 +1276,8 @@ print(f"Indices Shape: {topk_indices.shape} (Expected: [{NUM_TOKENS}, {TOP_K}])"
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1412,6 +1434,8 @@ print(f"Output Std:  {qkv.float().std().item():.4f}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1474,6 +1498,8 @@ print(f"Output Shape: {output_tensor.shape}")
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1631,6 +1657,8 @@ int main() {
 ### 支持的产品型号
 
 - - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1787,6 +1815,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -1933,6 +1963,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2081,6 +2113,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2229,6 +2263,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2364,6 +2400,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
@@ -2500,6 +2538,8 @@ int main() {
 ### 支持的产品型号
 
 - Metax C500/C550/C588/C600/C600U/C600UL 系列
+### 层次组织
+- vLLM
 
 ### 接口原型
 
